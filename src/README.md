@@ -14,6 +14,11 @@ com `tsconfig.json`, `package.json` e lockfile próprios. Padrão hexagonal:
 | `notificacao/` | Notificação | 3004 | `GET /notificacoes?pedidoId=...` |
 | `mysql/init/` | schema + seed (executados na 1ª subida do MySQL) | — | — |
 
+### Tratamento de exceções e resiliência
+
+- **Falta de estoque / falha no pagamento (`pedidos`):** `FinalizarCompra` remove o pedido criado caso a reserva de estoque ou a cobrança falhe (erro síncrono ou indisponibilidade), evitando pedidos órfãos.
+- **Perda de notificação / falhas assíncronas (`pedidos`, `estoque`, `notificacao`):** consumidores RabbitMQ utilizam filas `.retry` (TTL + dead-letter para reprocessamento) e `.erro` (DLQ após 3 tentativas), e `ProcessarResultadoPagamento` só marca idempotência após publicar o evento `PedidoStatusAlterado`.
+
 ## Rodar tudo (Docker, a partir da raiz do repositório)
 
 ```bash

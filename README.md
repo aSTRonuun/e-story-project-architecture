@@ -129,6 +129,7 @@ Cada decisão deve virar um ADR em `docs/adr/`.
 ├── README.md
 ├── docker-compose.yml      # sobe MySQL, RabbitMQ e as 5 APIs
 ├── docs/                   # [README](docs/README.md) - adr/, c4/, use-cases/
+├── frontend/               # [README](frontend/README.md) - interface web React + Vite
 ├── scripts/                # [README](scripts/README.md) - backend.cjs (install/build/typecheck)
 ├── tests/                  # [README](tests/README.md) - unidade, tipos, integração, recuperação
 └── src/                    # [README](src/README.md) - backend (cada serviço em Node.js + Express)
