@@ -28,3 +28,10 @@ npm run build    # valida tipos (tsc --noEmit) e gera build de produção
 npm run preview  # serve o build de produção localmente
 npm test         # executa os testes em src/checkout-error.test.ts e src/App.test.tsx
 ```
+
+## Cenários de falha na interface
+
+Com o backend rodando (`docker compose up -d --build` na raiz), é possível reproduzir pela interface:
+- **Pagamento recusado:** marcar a opção de simular recusa no checkout.
+- **Falta de estoque:** informar quantidade superior ao estoque disponível (exibe erro `409`).
+- **Indisponibilidade:** parar um serviço (ex.: `docker compose stop notificacao`) e acompanhar a recuperação após religá-lo.

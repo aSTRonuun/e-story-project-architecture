@@ -239,11 +239,37 @@ curl -X POST http://localhost:3000/checkout \
 # -> pedido criado e, em seguida, evento de pagamento o leva a "Pago"
 ```
 
+### Demonstração de falhas ao vivo (requests)
+
+1. **Pagamento recusado** (libera reserva no estoque e notifica recusa):
+```bash
+curl -X POST http://localhost:3000/checkout \
+  -H 'content-type: application/json' \
+  -d '{"clienteId":"cliente-1","itens":[{"produtoId":1,"quantidade":1}],"simularRecusa":true}'
+```
+
+2. **Falta de estoque** (retorna `409` e remove o pedido em `pedidos`):
+```bash
+curl -X POST http://localhost:3000/checkout \
+  -H 'content-type: application/json' \
+  -d '{"clienteId":"cliente-1","itens":[{"produtoId":1,"quantidade":9999}]}'
+```
+
+3. **Perda de notificação / queda de serviço** (mensagens preservadas em `.retry` / `.erro` no RabbitMQ):
+```bash
+docker compose stop notificacao
+curl -X POST http://localhost:3000/checkout \
+  -H 'content-type: application/json' \
+  -d '{"clienteId":"cliente-1","itens":[{"produtoId":1,"quantidade":1}]}'
+docker compose start notificacao
+# -> após religar, a notificação pendente é entregue normalmente
+```
+
 ## Equipe e divisão de atividades
 
 | Integrante | Responsabilidades |
 |---|---|
-| Josias | Docker Compose e Dockerfiles, schema/seed do MySQL, gateway, serviço de Pedidos, integração e documentação |
+| Josias | Docker Compose e Dockerfiles, schema/seed do MySQL, gateway, serviço de Pedidos, tratamento de exceções (rollback e retry/DLQ), front-end, testes e documentação |
 | Rafael | Serviços de Estoque, Pagamento e Notificação, dados mockados e roteiro da demonstração |
 
 ## Calendário
