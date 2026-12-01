@@ -8,7 +8,7 @@ npm run test:types  # contratos de tipos (tests/tipos/)
 npm run test:unit   # unidade.cjs + migracao.cjs
 ```
 
-- `unidade.cjs` — testes de domínio/casos de uso com `node:test`.
+- `unidade.cjs` — testes de domínio/casos de uso com `node:test` (incluindo cenários de exceção de estoque, pagamento e notificação).
 - `migracao.cjs` — verifica dependências hexagonais (domain/application sem
   `any`, sem importar infraestrutura) via AST do TypeScript.
 - `tipos/tsconfig.json` + `tipos/contratos.ts` — compilam os contratos
@@ -16,7 +16,7 @@ npm run test:unit   # unidade.cjs + migracao.cjs
 
 ## Front-end
 
-Os testes de interação do React ficam em `frontend/src/*.test.ts(x)` e usam
+Veja também [frontend/README.md](../frontend/README.md). Os testes de interação do React ficam em `frontend/src/*.test.ts(x)` e usam
 Node `test`, jsdom, React Testing Library e `tsx`. As respostas HTTP são
 simuladas; esses testes validam a interface, não os serviços reais.
 
