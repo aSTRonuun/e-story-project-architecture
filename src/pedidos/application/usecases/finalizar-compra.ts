@@ -62,7 +62,13 @@ class FinalizarCompra implements FinalizarCompraPorta {
     await this.pedidoRepositorio.inserirItens(pedidoId, itensDoPedido);
 
     // 3. reserva de estoque com o id do pedido (RF05/ADR-0003)
-    const reserva = await this.estoqueApi.reservar(pedidoId, itensDoPedido);
+    let reserva;
+    try {
+      reserva = await this.estoqueApi.reservar(pedidoId, itensDoPedido);
+    } catch (erro) {
+      await this.pedidoRepositorio.remover(pedidoId);
+      throw erro;
+    }
     if (!reserva.ok) {
       // RF05: item esgotou -> o pedido nao e criado e o cliente e informado
       await this.pedidoRepositorio.remover(pedidoId);
@@ -70,9 +76,15 @@ class FinalizarCompra implements FinalizarCompraPorta {
     }
 
     // 4. cobranca sincrona; o Pagamento publica o resultado como evento (ADR-0003)
-    const cobranca = await this.pagamentoApi.cobrar(pedidoId, pedido.total, {
-      simularRecusa,
-    });
+    let cobranca;
+    try {
+      cobranca = await this.pagamentoApi.cobrar(pedidoId, pedido.total, {
+        simularRecusa,
+      });
+    } catch (erro) {
+      await this.pedidoRepositorio.remover(pedidoId);
+      throw erro;
+    }
 
     return {
       pedidoId,
