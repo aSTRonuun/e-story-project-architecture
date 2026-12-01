@@ -186,3 +186,58 @@ for (const servico of ['estoque', 'notificacao'])
           );
       }
     });
+
+test('pedidos: finalizar compra remove pedido se reserva ou cobranca falhar', async () => {
+  const FinalizarCompra = require('../src/pedidos/dist/application/usecases/finalizar-compra');
+  for (const falha of ['estoque', 'pagamento']) {
+    let removido = null;
+    const caso = new FinalizarCompra({
+      pedidoRepositorio: {
+        buscarProdutos: async () => [{ id: 1, nome: 'Livro', preco: 50 }],
+        inserir: async () => 99,
+        inserirItens: async () => {},
+        remover: async (id) => {
+          removido = id;
+        },
+      },
+      estoqueApi: {
+        reservar: async () => {
+          if (falha === 'estoque') throw new Error('estoque fora do ar');
+          return { ok: true };
+        },
+      },
+      pagamentoApi: {
+        cobrar: async () => {
+          if (falha === 'pagamento') throw new Error('pagamento fora do ar');
+          return { status: 'aprovado' };
+        },
+      },
+    });
+    await assert.rejects(() =>
+      caso.executar({ clienteId: 1, itens: [{ produtoId: 1, quantidade: 1 }] })
+    );
+    assert.equal(removido, 99);
+  }
+});
+
+test('pedidos: falha ao publicar notificacao permite reprocessamento', async () => {
+  const ProcessarResultadoPagamento = require('../src/pedidos/dist/application/usecases/processar-resultado-pagamento');
+  let tentativas = 0;
+  const caso = new ProcessarResultadoPagamento({
+    pedidoRepositorio: {
+      buscarPorId: async () => ({ id: 10, status: 'Aguardando pagamento' }),
+      atualizarStatus: async () => {},
+    },
+    eventosPublicador: {
+      publicar: async () => {
+        tentativas += 1;
+        if (tentativas === 1) throw new Error('broker indisponivel');
+      },
+    },
+  });
+  await assert.rejects(() =>
+    caso.executar({ evento: 'PagamentoAprovado', pedidoId: 10 })
+  );
+  await caso.executar({ evento: 'PagamentoAprovado', pedidoId: 10 });
+  assert.equal(tentativas, 2);
+});
