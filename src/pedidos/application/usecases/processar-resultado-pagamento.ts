@@ -28,7 +28,6 @@ class ProcessarResultadoPagamento implements ProcessarResultadoPagamentoPorta {
   async executar({ evento, pedidoId }: EventoPagamento) {
     const chave = `${evento}:${pedidoId}`;
     if (this.processados.has(chave)) return;
-    this.processados.add(chave);
 
     const pedido = await this.pedidoRepositorio.buscarPorId(pedidoId);
     if (!pedido) return; // mensagem fora de ordem ou pedido ja removido: ignora
@@ -55,6 +54,8 @@ class ProcessarResultadoPagamento implements ProcessarResultadoPagamentoPorta {
         data: new Date().toISOString(),
       });
     }
+
+    this.processados.add(chave);
   }
 }
 
