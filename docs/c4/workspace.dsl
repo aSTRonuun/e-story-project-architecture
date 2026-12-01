@@ -1,4 +1,5 @@
 workspace "Loja Virtual" "Diagramas C4 da Loja Virtual: Contexto, Container, Componentes (Pagamento e Pedidos) e Código (Pagamento)" {
+workspace "Loja Virtual" "Diagramas C4 da Loja Virtual: Contexto, Container, Componentes (todos os serviços e o API Gateway) e Código (Pagamento)" {
 
     model {
         visitante = person "Visitante" "Navega e busca produtos sem login"
@@ -8,387 +9,273 @@ workspace "Loja Virtual" "Diagramas C4 da Loja Virtual: Contexto, Container, Com
         loja = softwareSystem "Loja Virtual" "Sistema de e-commerce em arquitetura SOA. Cada serviço segue Clean Architecture + Hexagonal e o acesso externo entra por um API Gateway" {
             front = container "Front-end Web" "Interface de busca, carrinho, checkout, acompanhamento de pedidos e administração" "React" "Front-end"
             gateway = container "API Gateway" "Ponto único de entrada. Valida o token, roteia e compõe produto + disponibilidade (RF02)" "Node.js, TypeScript"
+            gateway = container "API Gateway" "Ponto único de entrada. Valida o token, roteia e compõe produto + disponibilidade (RF02)" "Node.js, TypeScript" {
+                gwRest = component "API REST do Gateway" "Recebe as chamadas do front-end: checkout, consulta de pedido e de notificações (implementados) e as demais rotas do desenho" "Adaptador de entrada" "Entrada"
 
             identidade = container "Identidade" "Cadastro, login e emissão de token (RF03). Fora da demonstração" "Node.js, TypeScript" "Serviço"
             catalogo = container "Catálogo" "Produtos, categorias e busca (RF01, RF02, RF09). Mínimo na demonstração" "Node.js, TypeScript" "Serviço"
             estoque = container "Estoque" "Saldo, reserva, baixa e liberação com controle de concorrência (RF10)" "Node.js, TypeScript" "Serviço"
+                gwUcValidarToken = component "Validar token" "Valida o token emitido por Identidade antes de rotear. Na demonstração o front envia um clienteId fixo" "Caso de uso" "CasoDeUso,NaoImplementado"
+                gwUcCheckout = component "Encaminhar checkout" "Valida a requisição e repassa o checkout a Pedidos, sem regra de negócio (RF05)" "Caso de uso" "CasoDeUso"
+                gwUcPedido = component "Consultar pedido" "Busca o pedido do cliente em Pedidos (RF07)" "Caso de uso" "CasoDeUso"
+                gwUcNotificacoes = component "Consultar notificações" "Confirma em Pedidos que o pedido é do cliente e lista as notificações dele (RF08)" "Caso de uso" "CasoDeUso"
+                gwUcProduto = component "Compor produto + disponibilidade" "Junta os detalhes do Catálogo com a disponibilidade do Estoque (RF02)" "Caso de uso" "CasoDeUso,NaoImplementado"
+                gwUcRotear = component "Rotear requisições" "Encaminha busca de produtos, carrinho, cadastro e login, e a administração de catálogo e estoque, sem regra de negócio" "Caso de uso" "CasoDeUso,NaoImplementado"
+
+                gwRequisicao = component "Requisição de checkout" "Valida clienteId e itens (produtoId e quantidade maior que zero) e normaliza a entrada" "Domínio" "Dominio"
+
+                gwPortaPedidos = component "Porta de Pedidos" "Criar pedido e buscar pedido do cliente" "Porta de saída" "Porta"
+                gwPortaNotificacoes = component "Porta de Notificações" "Listar notificações de um pedido" "Porta de saída" "Porta"
+                gwPortaIdentidade = component "Porta de Identidade" "Validar token, cadastrar e autenticar" "Porta de saída" "Porta,NaoImplementado"
+                gwPortaCatalogo = component "Porta de Catálogo" "Buscar produtos, ler detalhes e administrar o catálogo" "Porta de saída" "Porta,NaoImplementado"
+                gwPortaEstoque = component "Porta de Estoque" "Consultar disponibilidade e ajustar saldo" "Porta de saída" "Porta,NaoImplementado"
+
+                gwAdPedidos = component "Cliente REST de Pedidos" "Implementa a Porta de Pedidos" "Adaptador de saída" "Saida"
+                gwAdNotificacoes = component "Cliente REST de Notificação" "Implementa a Porta de Notificações" "Adaptador de saída" "Saida"
+                gwAdIdentidade = component "Cliente REST de Identidade" "Implementa a Porta de Identidade" "Adaptador de saída" "Saida,NaoImplementado"
+                gwAdCatalogo = component "Cliente REST de Catálogo" "Implementa a Porta de Catálogo" "Adaptador de saída" "Saida,NaoImplementado"
+                gwAdEstoque = component "Cliente REST de Estoque" "Implementa a Porta de Estoque" "Adaptador de saída" "Saida,NaoImplementado"
+            }
+
+            identidade = container "Identidade" "Cadastro, login e emissão de token (RF03). Fora da demonstração" "Node.js, TypeScript" "Serviço" {
+                idRest = component "API REST de Identidade" "Expõe cadastro, login e validação de token" "Adaptador de entrada" "Entrada,NaoImplementado"
+
+                idUcCadastrar = component "Cadastrar cliente" "Valida os dados, garante e-mail único e grava a credencial com senha em hash (RF03)" "Caso de uso" "CasoDeUso,NaoImplementado"
+                idUcAutenticar = component "Autenticar" "Confere e-mail e senha e emite o token de acesso (RF03)" "Caso de uso" "CasoDeUso,NaoImplementado"
+                idUcValidar = component "Validar token" "Verifica assinatura e validade do token e devolve o cliente" "Caso de uso" "CasoDeUso,NaoImplementado"
+
+                idUsuario = component "Usuário" "Agregado com dados do cliente, credencial e papel (cliente ou administrador)" "Domínio" "Dominio,NaoImplementado"
+
+                idPortaRepo = component "Repositório de usuários" "Salvar e buscar usuários por e-mail ou id" "Porta de saída" "Porta,NaoImplementado"
+                idPortaHash = component "Porta de hash de senha" "Gerar e conferir o hash da senha" "Porta de saída" "Porta,NaoImplementado"
+                idPortaToken = component "Porta de emissão de token" "Assinar e verificar tokens" "Porta de saída" "Porta,NaoImplementado"
+
+                idAdRepo = component "Adaptador de persistência" "Implementa o repositório" "Adaptador de saída" "Saida,NaoImplementado"
+                idAdHash = component "Adaptador de hash" "Implementa a porta de hash com um algoritmo lento (ex.: bcrypt)" "Adaptador de saída" "Saida,NaoImplementado"
+                idAdToken = component "Emissor de tokens" "Implementa a porta de token (ex.: JWT). Própria ou delegada ainda em aberto" "Adaptador de saída" "Saida,NaoImplementado"
+            }
+            catalogo = container "Catálogo" "Produtos, categorias e busca (RF01, RF02, RF09). Mínimo na demonstração" "Node.js, TypeScript" "Serviço" {
+                catRest = component "API REST de Catálogo" "Expõe busca, detalhes do produto e administração do catálogo" "Adaptador de entrada" "Entrada,NaoImplementado"
+
+                catUcBuscar = component "Buscar produtos" "Busca por texto e filtra por categoria, só produtos ativos (RF01)" "Caso de uso" "CasoDeUso,NaoImplementado"
+                catUcDetalhar = component "Ver detalhes do produto" "Devolve nome, descrição, preço e imagens. Também atende Pedidos (nome e preço) (RF02)" "Caso de uso" "CasoDeUso,NaoImplementado"
+                catUcGerenciar = component "Gerenciar catálogo" "Cria e edita produtos e categorias, ativa e desativa produtos e envia imagens (RF09)" "Caso de uso" "CasoDeUso,NaoImplementado"
+
+                catProduto = component "Produto" "Agregado com nome, descrição, preço, categoria, imagens e situação (ativo ou inativo). Não guarda quantidade" "Domínio" "Dominio,NaoImplementado"
+                catCategoria = component "Categoria" "Agrupamento de produtos" "Domínio" "Dominio,NaoImplementado"
+
+                catPortaRepo = component "Repositórios de Produto e Categoria" "Salvar, buscar e pesquisar produtos e categorias" "Porta de saída" "Porta,NaoImplementado"
+                catPortaImagens = component "Porta de armazenamento de imagens" "Gravar imagem e obter a URL" "Porta de saída" "Porta,NaoImplementado"
+
+                catAdRepo = component "Adaptador de persistência" "Implementa os repositórios" "Adaptador de saída" "Saida,NaoImplementado"
+                catAdImagens = component "Cliente do bucket" "Implementa a porta de imagens sobre o S3" "Adaptador de saída" "Saida,NaoImplementado"
+            }
+            estoque = container "Estoque" "Saldo, reserva, baixa e liberação com controle de concorrência (RF10)" "Node.js, TypeScript" "Serviço" {
+                estRest = component "API REST de Estoque" "POST /reservas (implementado). Consulta de disponibilidade e ajuste de saldo no desenho" "Adaptador de entrada" "Entrada"
+                estConsumidor = component "Consumidor de eventos de pagamento" "Recebe PagamentoAprovado e PagamentoRecusado. Idempotente, com novas tentativas e fila de erro" "Adaptador de entrada" "Entrada"
+
+                estUcReservar = component "Reservar estoque" "Valida e agrupa os itens e reserva tudo ou nada para o pedido. Sem saldo, responde estoque insuficiente (RF05, ADR-0004)" "Caso de uso" "CasoDeUso"
+                estUcAplicar = component "Aplicar resultado do pagamento" "Aprovado: baixa definitiva. Recusado: libera a reserva (RF06, ADR-0004)" "Caso de uso" "CasoDeUso"
+                estUcConsultar = component "Consultar disponibilidade" "Informa a quantidade disponível dos produtos (RF02, RF04)" "Caso de uso" "CasoDeUso,NaoImplementado"
+                estUcAjustar = component "Ajustar saldo" "Entrada e correção de saldo pelo administrador (RF10)" "Caso de uso" "CasoDeUso,NaoImplementado"
+
+                estItem = component "Item de estoque" "Saldo e reservado de um produto. Disponível = saldo - reservado; nunca reserva além do disponível (RNF03)" "Domínio" "Dominio"
+                estReserva = component "Reserva" "Itens reservados para um pedido e o tipo de resultado do pagamento" "Domínio" "Dominio"
+
+                estPortaRepo = component "Repositório de estoque" "Reservar, aplicar resultado, consultar e ajustar saldo de forma atômica" "Porta de saída" "Porta"
+
+                estAdRepo = component "Adaptador de persistência" "Implementa o repositório com transação, SELECT ... FOR UPDATE e UPDATE condicional (saldo - reservado >= quantidade)" "Adaptador de saída" "Saida"
+            }
             pedidos = container "Pedidos" "Carrinho, checkout e ciclo de vida dos pedidos (RF04, RF05, RF07)" "Node.js, TypeScript" "Serviço" {
                 pedRest = component "API REST de Pedidos" "Expõe carrinho, checkout e consulta de pedidos" "Adaptador de entrada" "Entrada"
                 pedConsumidor = component "Consumidor de eventos de pagamento" "Recebe PagamentoAprovado e PagamentoRecusado. Idempotente" "Adaptador de entrada" "Entrada"
-
-                pedUcCarrinho = component "Gerenciar carrinho" "Adiciona, remove e altera itens. Valida a quantidade e obtém o preço (RF04)" "Caso de uso" "CasoDeUso"
-                pedUcFinalizar = component "Finalizar compra" "Valida o carrinho, reserva estoque, cria o pedido e inicia a cobrança (RF05)" "Caso de uso" "CasoDeUso"
-                pedUcConsultar = component "Consultar pedidos" "Lista os pedidos do cliente com o status atual (RF07)" "Caso de uso" "CasoDeUso"
-                pedUcStatus = component "Atualizar status do pedido" "Aplica o resultado do pagamento ao pedido (RF06)" "Caso de uso" "CasoDeUso"
-
-                pedCarrinho = component "Carrinho" "Agregado com itens, quantidades e subtotal" "Domínio" "Dominio"
-                pedPedido = component "Pedido" "Agregado com itens (nome e preço copiados), status e regras de transição" "Domínio" "Dominio"
-
-                pedPortaRepo = component "Repositórios de Carrinho e Pedido" "Salvar e buscar carrinhos e pedidos" "Porta de saída" "Porta"
-                pedPortaEstoque = component "Porta de Estoque" "Consultar disponibilidade e reservar" "Porta de saída" "Porta"
-                pedPortaCatalogo = component "Porta de Catálogo" "Obter nome e preço do produto" "Porta de saída" "Porta"
-                pedPortaPagamento = component "Porta de Pagamento" "Iniciar a cobrança" "Porta de saída" "Porta"
-                pedPortaEventos = component "Porta de publicação de eventos" "Publicar PedidoStatusAlterado" "Porta de saída" "Porta"
-
-                pedAdRepo = component "Adaptador de persistência" "Implementa os repositórios" "Adaptador de saída" "Saida"
-                pedAdEstoque = component "Cliente REST de Estoque" "Implementa a Porta de Estoque" "Adaptador de saída" "Saida"
-                pedAdCatalogo = component "Cliente REST de Catálogo" "Implementa a Porta de Catálogo" "Adaptador de saída" "Saida"
-                pedAdPagamento = component "Cliente REST de Pagamento" "Implementa a Porta de Pagamento" "Adaptador de saída" "Saida"
-                pedAdEventos = component "Publicador de eventos" "Implementa a Porta de eventos" "Adaptador de saída" "Saida"
-            }
-            pagamento = container "Pagamento" "Cobrança do pedido por porta de saída para o gateway (RF06)" "Node.js, TypeScript" "Serviço" {
-                rest = component "API REST de Pagamento" "Recebe o pedido de cobrança vindo de Pedidos" "Adaptador de entrada" "Entrada"
-
-                ucCobrar = component "Iniciar cobrança" "Registra a transação, solicita a cobrança ao gateway, atualiza o resultado e o publica (RF06)" "Caso de uso" "CasoDeUso"
-
-                pgto = component "Pagamento (agregado)" "Agregado da transação com valor, meio de pagamento e status (pendente, aprovado, recusado)" "Domínio" "Dominio"
-
-                portaRepo = component "Repositório de pagamentos" "Salvar e buscar transações" "Porta de saída" "Porta"
-                portaGateway = component "Porta do Gateway de pagamento" "Solicitar a cobrança e receber aprovação ou recusa" "Porta de saída" "Porta"
-                portaEventos = component "Porta de publicação de eventos" "Publicar PagamentoAprovado e PagamentoRecusado" "Porta de saída" "Porta"
-
-                adRepo = component "Adaptador de persistência" "Implementa o repositório" "Adaptador de saída" "Saida"
                 adGateway = component "Adaptador do gateway simulado" "Implementa a Porta do gateway. Substituível (RNF02)" "Adaptador de saída" "Saida"
                 adEventos = component "Publicador de eventos" "Implementa a Porta de eventos" "Adaptador de saída" "Saida"
             }
             notificacao = container "Notificação" "Reage a mudanças de status e envia ao cliente (RF08)" "Node.js, TypeScript" "Serviço"
+            notificacao = container "Notificação" "Reage a mudanças de status e envia ao cliente (RF08)" "Node.js, TypeScript" "Serviço" {
+                notRest = component "API REST de Notificação" "GET /notificacoes: lista as notificações, opcionalmente de um pedido" "Adaptador de entrada" "Entrada"
+                notConsumidor = component "Consumidor de mudança de status" "Recebe PedidoStatusAlterado. Novas tentativas e fila de erro" "Adaptador de entrada" "Entrada"
+
+                notUcNotificar = component "Notificar mudança de status" "Valida o evento, monta o aviso e envia uma única vez por mudança (RF08)" "Caso de uso" "CasoDeUso"
+                notUcListar = component "Listar notificações" "Lista as notificações registradas (RF08)" "Caso de uso" "CasoDeUso"
+
+                notNotificacao = component "Notificação" "Aviso enviado: pedido, canal (e-mail ou push), mensagem e data de envio" "Domínio" "Dominio"
+
+                notPortaRepo = component "Repositório de notificações" "Registrar o envio uma única vez por chave e listar" "Porta de saída" "Porta"
+                notPortaCanal = component "Porta de canal de envio" "Enviar o aviso ao cliente" "Porta de saída" "Porta"
+
+                notAdRepo = component "Adaptador de persistência" "Implementa o repositório. Chave única + SELECT ... FOR UPDATE garantem o envio único" "Adaptador de saída" "Saida"
+                notAdCanal = component "Canal de envio simulado" "Implementa a porta de canal. Substituível (RNF02)" "Adaptador de saída" "Saida"
+            }
 
             broker = container "Broker de mensagens" "Eventos entre serviços" "RabbitMQ" "Broker"
 
-            banco = container "Banco de dados" "Armazena os dados dos serviços" "MySQL" "Banco"
-            bucket = container "Bucket de arquivos" "Armazena as imagens dos produtos" "Amazon S3" "Bucket"
-        }
-
-        pagamentoExt = softwareSystem "Gateway de Pagamento" "Sistema externo simulado. Autoriza ou recusa pagamentos" "Externo"
-        notificacaoExt = softwareSystem "Serviço de Notificação" "Sistema externo simulado. Envia e-mail ou push ao cliente" "Externo"
-
-        # Relações de contexto (nível 1)
-        visitante -> loja "Busca produtos, vê detalhes e cria conta" "HTTPS"
-        cliente -> loja "Gerencia carrinho, finaliza compra, paga e acompanha pedidos" "HTTPS"
-        admin -> loja "Gerencia catálogo e controla estoque" "HTTPS"
-
-        loja -> pagamentoExt "Solicita a cobrança do pedido" "HTTPS (simulado)"
-        loja -> notificacaoExt "Envia notificações de mudança de status do pedido" "HTTPS (simulado)"
-
-        # Relações de container (nível 2)
-        visitante -> front "Usa" "HTTPS"
-        cliente -> front "Usa" "HTTPS"
-        admin -> front "Usa" "HTTPS"
-        front -> gateway "Chama a API" "HTTPS/JSON"
-
-        gateway -> identidade "Valida token e autentica" "REST"
-        gateway -> catalogo "Busca produtos e detalhes" "REST"
-        gateway -> estoque "Consulta disponibilidade e ajusta estoque" "REST"
-        gateway -> pedidos "Carrinho, checkout e consulta de pedidos" "REST"
-        gateway -> notificacao "Consulta notificações do pedido após validar o cliente em Pedidos" "REST"
-
-        pedidos -> estoque "Consulta disponibilidade e reserva estoque" "REST"
-        pedidos -> catalogo "Lê nome e preço do produto" "REST"
-        pedidos -> pagamento "Inicia a cobrança" "REST"
-
-        pagamento -> pagamentoExt "Solicita a cobrança" "HTTPS (simulado)"
-        notificacao -> notificacaoExt "Envia notificações" "HTTPS (simulado)"
-
-        pagamento -> broker "Publica PagamentoAprovado e PagamentoRecusado" "AMQP" "Evento"
-        pedidos -> broker "Publica PedidoStatusAlterado" "AMQP" "Evento"
-        broker -> pedidos "Entrega resultado do pagamento" "AMQP" "Evento"
-        broker -> estoque "Entrega resultado do pagamento (baixa ou libera reserva)" "AMQP" "Evento"
-        broker -> notificacao "Entrega mudança de status" "AMQP" "Evento"
-
-        identidade -> banco "Lê e grava usuários" "SQL"
-        catalogo -> banco "Lê e grava produtos e categorias" "SQL"
         estoque -> banco "Lê e grava saldo e reservas" "SQL"
         pedidos -> banco "Lê e grava carrinhos e pedidos" "SQL"
         pagamento -> banco "Lê e grava cobranças" "SQL"
+        notificacao -> banco "Lê e grava o registro de envios" "SQL"
 
         catalogo -> bucket "Grava e lê imagens dos produtos" "HTTPS"
 
-        # Relações de componente: serviço de Pagamento (nível 3)
-        pedidos -> rest "Inicia a cobrança" "REST"
-        rest -> ucCobrar "Chama"
-
-        ucCobrar -> pgto "Cria e atualiza"
-        ucCobrar -> portaRepo "Persiste"
-        ucCobrar -> portaGateway "Solicita cobrança"
-        ucCobrar -> portaEventos "Publica resultado"
-
-        adRepo -> portaRepo "Implementa" "" "Implementa"
-        adGateway -> portaGateway "Implementa" "" "Implementa"
-        adEventos -> portaEventos "Implementa" "" "Implementa"
-
-        adRepo -> banco "Lê e grava cobranças" "SQL"
-        adGateway -> pagamentoExt "Solicita a cobrança" "HTTPS (simulado)"
-        adEventos -> broker "Publica PagamentoAprovado e PagamentoRecusado" "AMQP" "Evento"
-
-        # Relações de componente: serviço de Pedidos (nível 3)
-        gateway -> pedRest "Carrinho, checkout e consulta de pedidos" "REST"
-        broker -> pedConsumidor "Entrega resultado do pagamento" "AMQP" "Evento"
-
-        pedRest -> pedUcCarrinho "Chama"
-        pedRest -> pedUcFinalizar "Chama"
-        pedRest -> pedUcConsultar "Chama"
-        pedConsumidor -> pedUcStatus "Chama"
-
-        pedUcCarrinho -> pedCarrinho "Usa"
-        pedUcFinalizar -> pedCarrinho "Usa"
-        pedUcFinalizar -> pedPedido "Cria"
-        pedUcStatus -> pedPedido "Atualiza"
-        pedUcConsultar -> pedPedido "Lê"
-
-        pedUcCarrinho -> pedPortaCatalogo "Obtém preço"
-        pedUcCarrinho -> pedPortaEstoque "Consulta disponibilidade"
-        pedUcCarrinho -> pedPortaRepo "Persiste"
-        pedUcFinalizar -> pedPortaEstoque "Reserva estoque"
-        pedUcFinalizar -> pedPortaCatalogo "Confirma nome e preço"
-        pedUcFinalizar -> pedPortaPagamento "Inicia cobrança"
-        pedUcFinalizar -> pedPortaRepo "Persiste"
-        pedUcFinalizar -> pedPortaEventos "Publica status"
-        pedUcConsultar -> pedPortaRepo "Busca"
-        pedUcStatus -> pedPortaRepo "Persiste"
-        pedUcStatus -> pedPortaEventos "Publica status"
-
-        pedAdRepo -> pedPortaRepo "Implementa" "" "Implementa"
-        pedAdEstoque -> pedPortaEstoque "Implementa" "" "Implementa"
-        pedAdCatalogo -> pedPortaCatalogo "Implementa" "" "Implementa"
-        pedAdPagamento -> pedPortaPagamento "Implementa" "" "Implementa"
-        pedAdEventos -> pedPortaEventos "Implementa" "" "Implementa"
-
-        pedAdRepo -> banco "Lê e grava carrinhos e pedidos" "SQL"
-        pedAdEstoque -> estoque "Consulta disponibilidade e reserva estoque" "REST"
-        pedAdCatalogo -> catalogo "Lê nome e preço do produto" "REST"
         pedAdPagamento -> pagamento "Inicia a cobrança" "REST"
         pedAdEventos -> broker "Publica PedidoStatusAlterado" "AMQP" "Evento"
+
+        # Relações de componente: API Gateway (nível 3)
+        front -> gwRest "Chama a API" "HTTPS/JSON"
+
+        gwRest -> gwUcValidarToken "Chama"
+        gwRest -> gwUcCheckout "Chama"
+        gwRest -> gwUcPedido "Chama"
+        gwRest -> gwUcNotificacoes "Chama"
+        gwRest -> gwUcProduto "Chama"
+        gwRest -> gwUcRotear "Chama"
+
+        gwUcCheckout -> gwRequisicao "Cria"
+
+        gwUcValidarToken -> gwPortaIdentidade "Valida token"
+        gwUcCheckout -> gwPortaPedidos "Cria pedido"
+        gwUcPedido -> gwPortaPedidos "Busca pedido"
+        gwUcNotificacoes -> gwPortaPedidos "Confirma o dono do pedido"
+        gwUcNotificacoes -> gwPortaNotificacoes "Lista notificações"
+        gwUcProduto -> gwPortaCatalogo "Lê detalhes"
+        gwUcProduto -> gwPortaEstoque "Lê disponibilidade"
+        gwUcRotear -> gwPortaIdentidade "Cadastro e login"
+        gwUcRotear -> gwPortaCatalogo "Busca e administração"
+        gwUcRotear -> gwPortaEstoque "Ajuste de saldo"
+        gwUcRotear -> gwPortaPedidos "Carrinho"
+
+        gwAdPedidos -> gwPortaPedidos "Implementa" "" "Implementa"
+        gwAdNotificacoes -> gwPortaNotificacoes "Implementa" "" "Implementa"
+        gwAdIdentidade -> gwPortaIdentidade "Implementa" "" "Implementa"
+        gwAdCatalogo -> gwPortaCatalogo "Implementa" "" "Implementa"
+        gwAdEstoque -> gwPortaEstoque "Implementa" "" "Implementa"
+
+        gwAdPedidos -> pedidos "Checkout, carrinho e consulta de pedidos" "REST"
+        gwAdNotificacoes -> notificacao "Lista notificações do pedido" "REST"
+        gwAdIdentidade -> identidade "Valida token e autentica" "REST"
+        gwAdCatalogo -> catalogo "Busca produtos e detalhes" "REST"
+        gwAdEstoque -> estoque "Consulta disponibilidade e ajusta estoque" "REST"
+
+        # Relações de componente: serviço de Estoque (nível 3)
+        pedidos -> estRest "Reserva estoque" "REST"
+        gateway -> estRest "Consulta disponibilidade e ajusta estoque" "REST"
+        broker -> estConsumidor "Entrega resultado do pagamento" "AMQP" "Evento"
+
+        estRest -> estUcReservar "Chama"
+        estRest -> estUcConsultar "Chama"
+        estRest -> estUcAjustar "Chama"
+        estConsumidor -> estUcAplicar "Chama"
+
+        estUcReservar -> estReserva "Valida e normaliza"
+        estUcReservar -> estItem "Reserva"
+        estUcAplicar -> estItem "Baixa ou libera"
+        estUcConsultar -> estItem "Lê disponível"
+        estUcAjustar -> estItem "Ajusta saldo"
+
+        estUcReservar -> estPortaRepo "Reserva"
+        estUcAplicar -> estPortaRepo "Aplica resultado"
+        estUcConsultar -> estPortaRepo "Busca"
+        estUcAjustar -> estPortaRepo "Persiste"
+
+        estAdRepo -> estPortaRepo "Implementa" "" "Implementa"
+        estAdRepo -> banco "Lê e grava saldo e reservas" "SQL"
+
+        # Relações de componente: serviço de Notificação (nível 3)
+        gateway -> notRest "Consulta notificações do pedido" "REST"
+        broker -> notConsumidor "Entrega mudança de status" "AMQP" "Evento"
+
+        notRest -> notUcListar "Chama"
+        notConsumidor -> notUcNotificar "Chama"
+
+        notUcNotificar -> notNotificacao "Cria"
+        notUcListar -> notNotificacao "Lê"
+
+        notUcNotificar -> notPortaRepo "Registra o envio uma única vez"
+        notUcNotificar -> notPortaCanal "Envia"
+        notUcListar -> notPortaRepo "Busca"
+
+        notAdRepo -> notPortaRepo "Implementa" "" "Implementa"
+        notAdCanal -> notPortaCanal "Implementa" "" "Implementa"
+
+        notAdRepo -> banco "Lê e grava o registro de envios" "SQL"
+        notAdCanal -> notificacaoExt "Envia e-mail ou push" "HTTPS (simulado)"
+
+        # Relações de componente: serviço de Catálogo (nível 3, só desenho)
+        gateway -> catRest "Busca produtos, detalhes e administração" "REST"
+        pedidos -> catRest "Lê nome e preço do produto" "REST"
+
+        catRest -> catUcBuscar "Chama"
+        catRest -> catUcDetalhar "Chama"
+        catRest -> catUcGerenciar "Chama"
+
+        catUcBuscar -> catProduto "Lê"
+        catUcDetalhar -> catProduto "Lê"
+        catUcGerenciar -> catProduto "Cria e altera"
+        catUcGerenciar -> catCategoria "Cria e altera"
+        catProduto -> catCategoria "Pertence a"
+
+        catUcBuscar -> catPortaRepo "Pesquisa"
+        catUcDetalhar -> catPortaRepo "Busca"
+        catUcGerenciar -> catPortaRepo "Persiste"
+        catUcGerenciar -> catPortaImagens "Grava imagens"
+
+        catAdRepo -> catPortaRepo "Implementa" "" "Implementa"
+        catAdImagens -> catPortaImagens "Implementa" "" "Implementa"
+
+        catAdRepo -> banco "Lê e grava produtos e categorias" "SQL"
+        catAdImagens -> bucket "Grava e lê imagens dos produtos" "HTTPS"
+
+        # Relações de componente: serviço de Identidade (nível 3, só desenho)
+        gateway -> idRest "Valida token, cadastro e login" "REST"
+
+        idRest -> idUcCadastrar "Chama"
+        idRest -> idUcAutenticar "Chama"
+        idRest -> idUcValidar "Chama"
+
+        idUcCadastrar -> idUsuario "Cria"
+        idUcAutenticar -> idUsuario "Lê"
+
+        idUcCadastrar -> idPortaRepo "Persiste"
+        idUcCadastrar -> idPortaHash "Gera hash"
+        idUcAutenticar -> idPortaRepo "Busca por e-mail"
+        idUcAutenticar -> idPortaHash "Confere senha"
+        idUcAutenticar -> idPortaToken "Emite token"
+        idUcValidar -> idPortaToken "Verifica token"
+
+        idAdRepo -> idPortaRepo "Implementa" "" "Implementa"
+        idAdHash -> idPortaHash "Implementa" "" "Implementa"
+        idAdToken -> idPortaToken "Implementa" "" "Implementa"
+
+        idAdRepo -> banco "Lê e grava usuários" "SQL"
 
         # Código: serviço de Pagamento (nível 4)
         # O Structurizr não tem view de código. As classes são modeladas como elementos customizados
         # (element) e exibidas em views custom. Os nomes seguem codigo-pagamento.md, em português.
-        # A propriedade "componente" liga cada classe ao componente do nível 3 que ela detalha.
-
-        # Domínio
-        cPagamento = element "Pagamento" "Entidade" "- id, pedidoId, valor, meio, status\n+ criar(pedidoId, valor, meio): Pagamento\n+ aprovar()\n+ recusar(motivo)\n+ estaPendente(): boolean" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cStatus = element "StatusPagamento" "Enum" "PENDENTE, APROVADO, RECUSADO" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cMeio = element "MeioDePagamento" "Enum" "CARTAO, PIX, BOLETO" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cDinheiro = element "Dinheiro" "Value Object" "- quantia, moeda" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cPagamentoId = element "PagamentoId" "Value Object" "- valor" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cPedidoId = element "PedidoId" "Value Object" "- valor" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cEvento = element "EventoDePagamento" "Classe abstrata" "- pagamentoId, pedidoId, ocorridoEm" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cAprovado = element "PagamentoAprovado" "Evento" "- valor" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
-        }
-        cRecusado = element "PagamentoRecusado" "Evento" "- motivo" "Dominio" {
-            properties {
-                "componente" "Pagamento (agregado)"
-            }
+            autolayout tb
         }
 
-        # Aplicação: caso de uso
-        cIniciarCobranca = element "IniciarCobranca" "Interface" "+ executar(comando): ResultadoCobranca" "CasoDeUso" {
-            properties {
-                "componente" "Iniciar cobrança"
-            }
-        }
-        cIniciarCobrancaService = element "IniciarCobrancaService" "Classe" "- repositorio, gateway, publicador\n+ executar(comando): ResultadoCobranca" "CasoDeUso" {
-            properties {
-                "componente" "Iniciar cobrança"
-            }
-        }
-        cComando = element "IniciarCobrancaComando" "DTO" "- pedidoId, valor, meio" "CasoDeUso" {
-            properties {
-                "componente" "Iniciar cobrança"
-            }
-        }
-        cResultado = element "ResultadoCobranca" "DTO" "- pagamentoId, status" "CasoDeUso" {
-            properties {
-                "componente" "Iniciar cobrança"
-            }
-        }
-
-        # Aplicação: portas de saída
-        cRepositorio = element "PagamentoRepositorio" "Interface (porta)" "+ salvar(pagamento)\n+ buscarPorPedido(pedidoId): Pagamento" "Porta" {
-            properties {
-                "componente" "Repositório de pagamentos"
-            }
-        }
-        cGateway = element "GatewayDePagamento" "Interface (porta)" "+ cobrar(solicitacao): RespostaDoGateway" "Porta" {
-            properties {
-                "componente" "Porta do Gateway de pagamento"
-            }
-        }
-        cPublicador = element "PublicadorDeEventos" "Interface (porta)" "+ publicar(evento)" "Porta" {
-            properties {
-                "componente" "Porta de publicação de eventos"
-            }
-        }
-        cSolicitacao = element "SolicitacaoDeCobranca" "DTO" "- pagamentoId, valor, meio" "Porta" {
-            properties {
-                "componente" "Porta do Gateway de pagamento"
-            }
-        }
-        cResposta = element "RespostaDoGateway" "DTO" "- aprovado, motivoRecusa" "Porta" {
-            properties {
-                "componente" "Porta do Gateway de pagamento"
-            }
-        }
-
-        # Adaptador de entrada
-        cController = element "PagamentoController" "Classe" "- iniciarCobranca\n+ iniciarCobranca(requisicao): CobrancaResponse" "Entrada" {
-            properties {
-                "componente" "API REST de Pagamento"
-            }
-        }
-        cRequest = element "CobrancaRequest" "DTO" "- pedidoId, valor, moeda, meio" "Entrada" {
-            properties {
-                "componente" "API REST de Pagamento"
-            }
-        }
-        cResponse = element "CobrancaResponse" "DTO" "- pagamentoId, status" "Entrada" {
-            properties {
-                "componente" "API REST de Pagamento"
-            }
-        }
-
-        # Adaptadores de saída
-        cRepoBanco = element "PagamentoRepositorioBanco" "Classe" "- mapper\n+ salvar(pagamento)\n+ buscarPorPedido(pedidoId): Pagamento" "Saida" {
-            properties {
-                "componente" "Adaptador de persistência"
-            }
-        }
-        cRegistro = element "PagamentoRegistro" "Registro de persistência" "- id, pedidoId, valor, moeda, meio, status" "Saida" {
-            properties {
-                "componente" "Adaptador de persistência"
-            }
-        }
-        cMapper = element "PagamentoMapper" "Classe" "+ paraRegistro(pagamento): PagamentoRegistro\n+ paraDominio(registro): Pagamento" "Saida" {
-            properties {
-                "componente" "Adaptador de persistência"
-            }
-        }
-        cGatewaySimulado = element "GatewayDePagamentoSimulado" "Classe" "+ cobrar(solicitacao): RespostaDoGateway" "Saida" {
-            properties {
-                "componente" "Adaptador do gateway simulado"
-            }
-        }
-        cPublicadorBroker = element "PublicadorDeEventosBroker" "Classe" "- mapper\n+ publicar(evento)" "Saida" {
-            properties {
-                "componente" "Publicador de eventos"
-            }
-        }
-        cMensagemMapper = element "MensagemMapper" "Classe" "+ paraMensagem(evento): MensagemDePagamento" "Saida" {
-            properties {
-                "componente" "Publicador de eventos"
-            }
-        }
-        cMensagem = element "MensagemDePagamento" "Contrato do evento" "- tipo, versao, pagamentoId, pedidoId, detalhe" "Saida" {
-            properties {
-                "componente" "Publicador de eventos"
-            }
-        }
-
-        # Composição (infrastructure/, sem componente no nível 3)
-        cConfig = element "PagamentoConfig" "Classe (infrastructure/)" "+ montar(): IniciarCobranca" "Composicao" {
-            properties {
-                "componente" "Nenhum (composição)"
-            }
-        }
-
-        # Relações: núcleo
-        cPagamento -> cPagamentoId "Tem"
-        cPagamento -> cPedidoId "Tem"
-        cPagamento -> cDinheiro "Tem"
-        cPagamento -> cMeio "Tem"
-        cPagamento -> cStatus "Tem"
-
-        cAprovado -> cEvento "Herda"
-        cRecusado -> cEvento "Herda"
-
-        cIniciarCobrancaService -> cIniciarCobranca "Implementa" "" "Implementa"
-        cIniciarCobranca -> cComando "Recebe"
-        cIniciarCobranca -> cResultado "Devolve"
-
-        cIniciarCobrancaService -> cRepositorio "Usa"
-        cIniciarCobrancaService -> cGateway "Usa"
-        cIniciarCobrancaService -> cPublicador "Usa"
-        cIniciarCobrancaService -> cPagamento "Cria e atualiza"
-        cIniciarCobrancaService -> cAprovado "Publica"
-        cIniciarCobrancaService -> cRecusado "Publica"
-
-        cRepositorio -> cPagamento "Persiste"
-        cGateway -> cSolicitacao "Recebe"
-        cGateway -> cResposta "Devolve"
-        cPublicador -> cEvento "Publica"
-
-        # Relações: adaptadores e composição
-        cController -> cIniciarCobranca "Chama"
-        cController -> cRequest "Recebe"
-        cController -> cResponse "Devolve"
-
-        cRepoBanco -> cRepositorio "Implementa" "" "Implementa"
-        cRepoBanco -> cMapper "Usa"
-        cMapper -> cRegistro "Converte"
-        cMapper -> cPagamento "Converte"
-
-        cGatewaySimulado -> cGateway "Implementa" "" "Implementa"
-
-        cPublicadorBroker -> cPublicador "Implementa" "" "Implementa"
-        cPublicadorBroker -> cMensagemMapper "Usa"
-        cMensagemMapper -> cEvento "Converte"
-        cMensagemMapper -> cMensagem "Converte"
-        cPublicadorBroker -> cMensagem "Publica"
-
-        cConfig -> cRepoBanco "Cria"
-        cConfig -> cGatewaySimulado "Cria"
-        cConfig -> cPublicadorBroker "Cria"
-        cConfig -> cIniciarCobrancaService "Cria com repositório, gateway e publicador"
-        cConfig -> cController "Cria e injeta IniciarCobranca"
-    }
-
-    views {
-        systemContext loja "Contexto" "Diagrama de Contexto - Loja Virtual" {
+        component gateway "Componentes-Gateway" "Diagrama de Componentes - API Gateway (borda tracejada = só desenho)" {
             include *
             autolayout tb
         }
 
-        container loja "Containers" "Diagrama de Container - Loja Virtual" {
-            include *
-            autolayout lr
-        }
-
-        component pagamento "Componentes-Pagamento" "Diagrama de Componentes - Serviço de Pagamento" {
+        component estoque "Componentes-Estoque" "Diagrama de Componentes - Serviço de Estoque (borda tracejada = só desenho)" {
             include *
             autolayout tb
         }
 
-        component pedidos "Componentes-Pedidos" "Diagrama de Componentes - Serviço de Pedidos" {
+        component notificacao "Componentes-Notificacao" "Diagrama de Componentes - Serviço de Notificação" {
+            include *
+            autolayout tb
+        }
+
+        component catalogo "Componentes-Catalogo" "Diagrama de Componentes - Serviço de Catálogo (só desenho, fora da demonstração)" {
+            include *
+            autolayout tb
+        }
+
+        component identidade "Componentes-Identidade" "Diagrama de Componentes - Serviço de Identidade (só desenho, fora da demonstração)" {
             include *
             autolayout tb
         }
@@ -396,78 +283,12 @@ workspace "Loja Virtual" "Diagramas C4 da Loja Virtual: Contexto, Container, Com
         custom "Codigo-Pagamento-Nucleo" "Diagrama de Código - Serviço de Pagamento (núcleo: domínio, caso de uso e portas)" {
             include cPagamento cStatus cMeio cDinheiro cPagamentoId cPedidoId cEvento cAprovado cRecusado
             include cIniciarCobranca cIniciarCobrancaService cComando cResultado
-            include cRepositorio cGateway cPublicador cSolicitacao cResposta
-            autolayout tb
-        }
-
-        custom "Codigo-Pagamento-Adaptadores" "Diagrama de Código - Serviço de Pagamento (adaptadores e composição)" {
-            include cIniciarCobranca cIniciarCobrancaService cRepositorio cGateway cPublicador cPagamento cEvento
-            include cController cRequest cResponse
-            include cRepoBanco cRegistro cMapper cGatewaySimulado cPublicadorBroker cMensagemMapper cMensagem
-            include cConfig
-            autolayout tb
-        }
-
-        styles {
-            element "Person" {
-                shape Person
-                background #08427b
-                color #ffffff
-            }
-            element "Software System" {
-                background #1168bd
-                color #ffffff
-            }
-            element "Externo" {
-                background #999999
-                color #ffffff
-            }
-            element "Container" {
-                background #438dd5
-                color #ffffff
-            }
-            element "Serviço" {
-                shape Hexagon
-            }
-            element "Front-end" {
-                shape WebBrowser
-            }
-            element "Broker" {
-                shape Pipe
-            }
-            element "Banco" {
-                shape Cylinder
-            }
-            element "Bucket" {
-                shape Folder
-                background #e8a33d
-                color #000000
-            }
-            element "Component" {
-                background #85bbf0
-                color #000000
-            }
-            element "Entrada" {
-                background #7fb069
-            }
-            element "CasoDeUso" {
-                background #f2c14e
-            }
-            element "Dominio" {
-                background #e07a5f
-            }
-            element "Porta" {
-                background #b8b8d1
-            }
-            element "Saida" {
-                background #9ad1d4
-            }
-            element "Composicao" {
-                background #c9b1ff
-                color #000000
-            }
             element "Element" {
                 color #000000
+            }
+            element "NaoImplementado" {
+                border dashed
+                opacity 70
             }
             relationship "Implementa" {
                 style dashed
