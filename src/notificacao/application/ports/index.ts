@@ -6,11 +6,16 @@ export interface Aviso {
   enviadoEm: string;
 }
 export interface NotificacaoRepositorio {
-  enviarUmaVez(
+  prepararEnvio(
     chave: string,
-    notificacao: Aviso,
-    enviar: () => Promise<void>
+    notificacao: Aviso
+  ): Promise<{ id: number; versao: number } | null>;
+  confirmarEnvio(
+    chave: string,
+    versao: number,
+    enviadoEm: string
   ): Promise<void>;
+  liberarEnvio(chave: string, versao: number): Promise<void>;
   listar(pedidoId?: number): Promise<Notificacao[]>;
 }
 export interface CanalEnvio {

@@ -5,7 +5,7 @@ import express = require('express');
 import conectarRabbit = require('./rabbit');
 import mysql = require('mysql2/promise');
 import config = require('./config');
-import EstoqueRepositorioMysql = require('../adapters/out/estoque-repositorio-mysql');
+import UnidadeDeTrabalhoMysql = require('../adapters/out/unidade-de-trabalho-mysql');
 import ReservarEstoque = require('../application/usecases/reservar-estoque');
 import AplicarResultadoPagamento = require('../application/usecases/aplicar-resultado-pagamento');
 import rotaEstoque = require('../adapters/in/rota-estoque');
@@ -17,11 +17,11 @@ async function criarApp() {
     waitForConnections: true,
     timezone: 'Z',
   });
-  const estoqueRepositorio = new EstoqueRepositorioMysql({ pool });
+  const unidadeDeTrabalho = new UnidadeDeTrabalhoMysql({ pool });
 
-  const reservarEstoque = new ReservarEstoque({ estoqueRepositorio });
+  const reservarEstoque = new ReservarEstoque({ unidadeDeTrabalho });
   const aplicarResultadoPagamento = new AplicarResultadoPagamento({
-    estoqueRepositorio,
+    unidadeDeTrabalho,
   });
 
   const app = express();

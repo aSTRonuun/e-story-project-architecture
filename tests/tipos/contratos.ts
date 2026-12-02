@@ -16,20 +16,31 @@ class GatewaySubstituto implements GatewayPagamento {
 }
 const publicador: EventosPublicador = { publicar: async () => {} };
 const repositorio: CobrancaRepositorio = {
-  obterOuCriar: async (cobranca) => ({
+  iniciar: async () => null,
+  concluir: async (cobranca, simularRecusa, aprovado) => ({
     id: 1,
     pedido_id: cobranca.pedidoId,
     valor: cobranca.valor,
-    status: 'aprovada',
-    simular_recusa: 0,
+    status: aprovado ? 'aprovada' : 'recusada',
+    simular_recusa: Number(simularRecusa),
     criado_em: new Date(),
   }),
-  publicarPendentes: async () => {},
+  marcarIncerta: async () => {},
 };
 const dependencias: ConstructorParameters<typeof CobrarPedido>[0] = {
   gatewayPagamento: new GatewaySubstituto(),
-  cobrancaRepositorio: repositorio,
   eventosPublicador: publicador,
+  unidadeDeTrabalho: {
+    executar: async (operacao) =>
+      operacao({
+        cobrancas: repositorio,
+        eventos: {
+          adicionar: async () => {},
+          listarPendentes: async () => [],
+          marcarPublicado: async () => {},
+        },
+      }),
+  },
 };
 void dependencias;
 // @ts-expect-error Gateway deve retornar um resultado assíncrono com aprovado booleano.
@@ -55,3 +66,19 @@ const pedidosInvalido: PedidosApi = {
 };
 void gatewayInvalido;
 void pedidosInvalido;
+
+import type { PedidoRepositorio } from '../../src/pedidos/application/ports';
+const conclusao: Pick<PedidoRepositorio, 'atualizarStatusSePendente'> = {
+  atualizarStatusSePendente: async () => true,
+};
+conclusao.atualizarStatusSePendente(1, 'Cancelado');
+conclusao.atualizarStatusSePendente(1, 'Pago');
+// @ts-expect-error A conclusão de pagamento só aceita estados terminais.
+conclusao.atualizarStatusSePendente(1, 'Aguardando pagamento');
+
+import type { UnidadeDeTrabalho } from '../../src/pedidos/application/ports/unidade-de-trabalho';
+declare const unidadeDeTrabalho: UnidadeDeTrabalho;
+unidadeDeTrabalho.executar(async (contexto) => {
+  // @ts-expect-error A aplicação recebe repositórios, nunca uma conexão SQL.
+  contexto.getConnection();
+});

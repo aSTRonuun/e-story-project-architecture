@@ -1,3 +1,27 @@
+// Contexto de teste: somente substitutos de repositórios; rollback real é testado em integração.
+const transacaoFake = (contexto) => ({
+  executar: (operacao) => operacao(contexto),
+});
+function criarFinalizar(deps) {
+  const Caso = require('../src/pedidos/dist/application/usecases/finalizar-compra');
+  return new Caso({
+    unidadeDeTrabalho: transacaoFake({ pedidos: deps.pedidoRepositorio }),
+    estoqueApi: deps.estoqueApi,
+    pagamentoApi: deps.pagamentoApi,
+  });
+}
+function criarProcessar(deps) {
+  const Caso = require('../src/pedidos/dist/application/usecases/processar-resultado-pagamento');
+  return new Caso({
+    unidadeDeTrabalho: transacaoFake({
+      pedidos: deps.pedidoRepositorio,
+      eventos: {
+        adicionar: async (id, msg) =>
+          deps.eventosPublicador.publicar('pedido.status.alterado', msg),
+      },
+    }),
+  });
+}
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -201,7 +225,7 @@ test('Gateway devolve notificações depois de validar o pedido do cliente', asy
 });
 test('Pedidos preserva sequência REST e não altera estado pela resposta de pagamento', async () => {
   const chamadas = [];
-  const caso = new Finalizar({
+  const caso = criarFinalizar({
     pedidoRepositorio: {
       buscarProdutos: async () => [{ id: 1, nome: 'Teclado', preco: '99.95' }],
       inserir: async () => {
@@ -244,7 +268,7 @@ test('Pedidos preserva sequência REST e não altera estado pela resposta de pag
 });
 test('Pedidos remove pedido quando a porta de estoque recusa e não cobra', async () => {
   let removido;
-  const caso = new Finalizar({
+  const caso = criarFinalizar({
     pedidoRepositorio: {
       buscarProdutos: async () => [{ id: 1, nome: 'Mouse', preco: 10 }],
       inserir: async () => 7,
@@ -275,10 +299,16 @@ for (const aprovado of [true, false])
   test(`Pedidos reage ao evento ${aprovado ? 'aprovado' : 'recusado'} por portas`, async () => {
     const estados = [],
       eventos = [];
-    const caso = new Processar({
+    let statusAtual = 'Aguardando pagamento';
+    const caso = criarProcessar({
       pedidoRepositorio: {
-        buscarPorId: async () => ({ status: 'Aguardando pagamento' }),
-        atualizarStatus: async (id, status) => estados.push(status),
+        buscarPorId: async () => ({ status: statusAtual }),
+        atualizarStatusSePendente: async (id, status) => {
+          if (statusAtual !== 'Aguardando pagamento') return false;
+          statusAtual = status;
+          estados.push(status);
+          return true;
+        },
       },
       eventosPublicador: {
         publicar: async (key, msg) => eventos.push({ key, msg }),
@@ -290,11 +320,8 @@ for (const aprovado of [true, false])
     };
     await caso.executar(evento);
     await caso.executar(evento);
-    assert.deepEqual(estados, aprovado ? ['Pago'] : []);
+    assert.deepEqual(estados, [aprovado ? 'Pago' : 'Cancelado']);
     assert.equal(eventos.length, 1);
     assert.equal(eventos[0].key, 'pedido.status.alterado');
-    assert.equal(
-      eventos[0].msg.status,
-      aprovado ? 'Pago' : 'Aguardando pagamento'
-    );
+    assert.equal(eventos[0].msg.status, aprovado ? 'Pago' : 'Cancelado');
   });

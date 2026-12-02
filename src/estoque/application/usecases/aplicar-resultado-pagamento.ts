@@ -1,18 +1,12 @@
+import type { UnidadeDeTrabalho } from '../ports/unidade-de-trabalho';
 import { registro } from '../../domain/erro';
-import type {
-  AplicarResultadoPagamentoPorta,
-  EstoqueRepositorio,
-} from '../ports';
+import type { AplicarResultadoPagamentoPorta } from '../ports';
 import { validarId, erro } from '../../domain/reserva';
 class AplicarResultadoPagamento implements AplicarResultadoPagamentoPorta {
-  private readonly estoqueRepositorio: EstoqueRepositorio;
+  private readonly unidadeDeTrabalho: UnidadeDeTrabalho;
 
-  constructor({
-    estoqueRepositorio,
-  }: {
-    estoqueRepositorio: EstoqueRepositorio;
-  }) {
-    this.estoqueRepositorio = estoqueRepositorio;
+  constructor({ unidadeDeTrabalho }: { unidadeDeTrabalho: UnidadeDeTrabalho }) {
+    this.unidadeDeTrabalho = unidadeDeTrabalho;
   }
   async executar(dados: unknown) {
     if (
@@ -22,9 +16,9 @@ class AplicarResultadoPagamento implements AplicarResultadoPagamentoPorta {
         dados.evento !== 'PagamentoRecusado')
     )
       throw erro(400, 'evento de pagamento invalido');
-    return this.estoqueRepositorio.aplicarResultado(
-      dados.pedidoId,
-      dados.evento
+    const { pedidoId, evento } = dados;
+    return this.unidadeDeTrabalho.executar(({ estoque }) =>
+      estoque.aplicarResultado(pedidoId, evento)
     );
   }
 }

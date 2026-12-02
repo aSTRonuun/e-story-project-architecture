@@ -6,7 +6,7 @@
     "build": "node scripts/backend.cjs build",
     "typecheck": "node scripts/backend.cjs typecheck",
     "test": "npm run build && npm run test:types && npm run test:unit",
-    "test:unit": "node tests/unidade.cjs && node tests/migracao.cjs",
+    "test:unit": "node tests/unidade.cjs && node tests/migracao.cjs && node tests/unit-of-work.cjs",
     "test:types": "node src/pagamento/node_modules/typescript/bin/tsc -p tests/tipos/tsconfig.json"
   }
 }

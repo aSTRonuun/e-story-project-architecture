@@ -4,6 +4,26 @@ const assert = require('node:assert/strict');
 const mysql = require('/app/node_modules/mysql2/promise');
 const amqp = require('/app/node_modules/amqplib');
 const root = '/projeto/src/';
+const criarBancoTeste = require('./helpers/banco.cjs');
+const CobrancaUow = require(
+  root + 'pagamento/dist/adapters/out/unidade-de-trabalho-mysql'
+);
+const PedidosUow = require(
+  root + 'pedidos/dist/adapters/out/unidade-de-trabalho-mysql'
+);
+const NotificacaoUow = require(
+  root + 'notificacao/dist/adapters/out/unidade-de-trabalho-mysql'
+);
+const CobrarLocal = require(
+  root + 'pagamento/dist/application/usecases/cobrar-pedido'
+);
+const poolsAux = [];
+async function bancoAux() {
+  const p = await criarBancoTeste('regressao');
+  poolsAux.push(p);
+  return p;
+}
+
 const pool = mysql.createPool({
   host: 'mysql',
   user: 'root',
@@ -59,6 +79,7 @@ test('integração com MySQL e RabbitMQ', async (t) => {
   t.after(async () => {
     if (conexao) await conexao.close();
     await pool.end();
+    for (const p of poolsAux) await p.end();
   });
   const test = (...args) => t.test(...args);
   await test('preparação: fixtures próprias e assinatura da exchange', async () => {
@@ -231,62 +252,69 @@ test('integração com MySQL e RabbitMQ', async (t) => {
       409
     );
   });
-  await test('falha de gateway reverte cobrança e outbox no MySQL', async () => {
-    const Repo = require(
-      root + 'pagamento/dist/adapters/out/cobranca-repositorio-mysql'
-    );
-    await assert.rejects(
-      new Repo({ pool }).obterOuCriar(
-        { pedidoId: base + 40, valor: 10 },
-        false,
-        async () => {
+  await test('falha de gateway não confirma cobrança/outbox no MySQL', async () => {
+    const isolado = await bancoAux();
+    const caso = new CobrarLocal({
+      unidadeDeTrabalho: new CobrancaUow({ pool: isolado }),
+      gatewayPagamento: {
+        autorizar: async () => {
           throw new Error('gateway falhou');
-        }
-      ),
+        },
+      },
+      eventosPublicador: { publicar: async () => {} },
+    });
+    await assert.rejects(
+      caso.executar({ pedidoId: base + 40, valor: 10 }),
       /gateway falhou/
     );
     assert.equal(
-      (await sql('SELECT * FROM cobrancas WHERE pedido_id=?', [base + 40]))
-        .length,
+      (await isolado.execute('SELECT * FROM cobrancas'))[0].length,
       0
+    );
+    assert.equal(
+      (await isolado.execute('SELECT * FROM pagamento_eventos'))[0].length,
+      0
+    );
+    assert.equal(
+      (
+        await isolado.execute('SELECT estado FROM pagamento_processamentos')
+      )[0][0].estado,
+      'incerto'
     );
   });
   await test('outbox conserva evento em falha de publicação e permite recuperação', async () => {
-    const Repo = require(
-      root + 'pagamento/dist/adapters/out/cobranca-repositorio-mysql'
-    );
-    const repo = new Repo({ pool });
-    // O worker do serviço pode concorrer; criamos e bloqueamos o lote no próprio callback.
-    await repo.obterOuCriar(
-      { pedidoId: base + 41, valor: 10 },
-      false,
-      async () => true
-    );
-    await assert.rejects(
-      repo.publicarPendentes({
+    const isolado = await bancoAux();
+    const unidadeDeTrabalho = new CobrancaUow({ pool: isolado });
+    const caso = new CobrarLocal({
+      unidadeDeTrabalho,
+      gatewayPagamento: { autorizar: async () => ({ aprovado: true }) },
+      eventosPublicador: {
         publicar: async () => {
           throw new Error('broker falhou');
         },
-      }),
-      /broker falhou/
-    );
-    assert.equal(
-      (
-        await sql('SELECT publicado FROM pagamento_eventos WHERE pedido_id=?', [
-          base + 41,
-        ])
-      )[0].publicado,
-      0
-    );
-    await repo.publicarPendentes({
-      publicar: async (key, m) => assert.equal(m.pedidoId, base + 41),
+      },
     });
     assert.equal(
-      (
-        await sql('SELECT publicado FROM pagamento_eventos WHERE pedido_id=?', [
-          base + 41,
-        ])
-      )[0].publicado,
+      (await caso.executar({ pedidoId: base + 41, valor: 10 })).status,
+      'aprovado'
+    );
+    assert.equal(
+      (await isolado.execute('SELECT publicado FROM pagamento_eventos'))[0][0]
+        .publicado,
+      0
+    );
+    const Relay = require(
+      root + 'pagamento/dist/application/usecases/publicar-eventos-pendentes'
+    );
+    await new Relay({
+      unidadeDeTrabalho,
+      eventosPublicador: {
+        publicar: async (key, m) => assert.equal(m.pedidoId, base + 41),
+      },
+    }).executar();
+    assert.equal(
+      (await isolado.execute('SELECT publicado FROM pagamento_eventos'))[0][0]
+        .publicado,
       1
     );
   });
@@ -300,8 +328,12 @@ test('integração com MySQL e RabbitMQ', async (t) => {
     await publicar('pedido.status.alterado', evento);
     await esperar(
       async () =>
-        (await sql('SELECT * FROM notificacoes WHERE pedido_id=?', [base]))
-          .length === 1
+        (
+          await sql(
+            'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+            [base]
+          )
+        ).length === 1
     );
     for (let i = 0; i < 3; i++)
       await publicar('pedido.status.alterado', evento);
@@ -314,7 +346,7 @@ test('integração com MySQL e RabbitMQ', async (t) => {
     assert.equal(ns[0].canal, 'email');
     assert.ok(Date.parse(ns[0].enviadoEm));
   });
-  await test('falha de envio reverte registro e nova instância recupera sem duplicar', async () => {
+  await test('falha de envio mantém intenção pendente e nova instância recupera sem duplicar', async () => {
     const Repo = require(
       root + 'notificacao/dist/adapters/out/notificacao-repositorio-mysql'
     );
@@ -329,7 +361,7 @@ test('integração com MySQL e RabbitMQ', async (t) => {
     };
     await assert.rejects(
       new Caso({
-        notificacaoRepositorio: repo,
+        unidadeDeTrabalho: new NotificacaoUow({ pool }),
         canalEnvio: {
           enviar: async () => {
             throw new Error('falha');
@@ -339,8 +371,12 @@ test('integração com MySQL e RabbitMQ', async (t) => {
       /falha/
     );
     assert.equal(
-      (await sql('SELECT * FROM notificacoes WHERE pedido_id=?', [base + 50]))
-        .length,
+      (
+        await sql(
+          'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+          [base + 50]
+        )
+      ).length,
       0
     );
     let envios = 0;
@@ -352,7 +388,7 @@ test('integração com MySQL e RabbitMQ', async (t) => {
     };
     for (let i = 0; i < 2; i++)
       await new Caso({
-        notificacaoRepositorio: new Repo({ pool }),
+        unidadeDeTrabalho: new NotificacaoUow({ pool }),
         canalEnvio,
       }).executar(evento);
     assert.equal(envios, 1);
@@ -398,12 +434,16 @@ test('integração com MySQL e RabbitMQ', async (t) => {
       );
       await esperar(
         async () =>
-          (await sql('SELECT * FROM notificacoes WHERE pedido_id=?', [id]))
-            .length === 1
+          (
+            await sql(
+              'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+              [id]
+            )
+          ).length === 1
       );
       assert.equal(
         (await sql('SELECT status FROM pedidos WHERE id=?', [id]))[0].status,
-        recusa ? 'Aguardando pagamento' : 'Pago'
+        recusa ? 'Cancelado' : 'Pago'
       );
       const pedidoConsultado = await fetch(
         `http://gateway:3000/pedidos/${id}?clienteId=teste-rafael`
@@ -411,7 +451,7 @@ test('integração com MySQL e RabbitMQ', async (t) => {
       assert.equal(pedidoConsultado.status, 200);
       assert.equal(
         (await pedidoConsultado.json()).status,
-        recusa ? 'Aguardando pagamento' : 'Pago'
+        recusa ? 'Cancelado' : 'Pago'
       );
       const pedidoDeOutroCliente = await fetch(
         `http://gateway:3000/pedidos/${id}?clienteId=outro-cliente`
@@ -424,6 +464,28 @@ test('integração com MySQL e RabbitMQ', async (t) => {
       const { notificacoes } = await respostaNotificacoes.json();
       assert.equal(notificacoes.length, 1);
       assert.equal(notificacoes[0].pedidoId, id);
+      if (recusa) {
+        assert.match(notificacoes[0].mensagem, /Cancelado/);
+        assert.match(notificacoes[0].mensagem, /pagamento recusado/);
+        for (const simularRecusa of [true, false]) {
+          const tentativa = await post('pagamento', 3003, '/cobrancas', {
+            pedidoId: id,
+            valor: r.body.total,
+            simularRecusa,
+          });
+          assert.equal(tentativa.status, 409);
+          assert.match(tentativa.body.erro, /cancelado/);
+        }
+        assert.equal(
+          (await sql('SELECT * FROM cobrancas WHERE pedido_id=?', [id])).length,
+          1
+        );
+        assert.equal(
+          (await sql('SELECT * FROM pagamento_eventos WHERE pedido_id=?', [id]))
+            .length,
+          1
+        );
+      }
       const notificacoesDeOutroCliente = await fetch(
         `http://gateway:3000/notificacoes?pedidoId=${id}&clienteId=outro-cliente`
       );
@@ -435,6 +497,317 @@ test('integração com MySQL e RabbitMQ', async (t) => {
         { saldo: antes.saldo - (recusa ? 0 : 1), reservado: antes.reservado }
       );
     });
+  const produtoCancelamento = base + 1000;
+  let pedidoCancelado, pedidoNovo;
+  const clienteCancelamento = `cancelamento-${base}`;
+  await test('recusa cancela pedido, libera estoque e bloqueia toda nova cobrança do mesmo pedido', async () => {
+    await sql('INSERT INTO produtos (id,nome,preco) VALUES (?,?,10)', [
+      produtoCancelamento,
+      'TESTE cancelamento',
+    ]);
+    await sql('INSERT INTO estoque (produto_id,saldo) VALUES (?,1)', [
+      produtoCancelamento,
+    ]);
+    const resposta = await post('gateway', 3000, '/checkout', {
+      clienteId: clienteCancelamento,
+      itens: [item(produtoCancelamento, 1)],
+      simularRecusa: true,
+    });
+    assert.equal(resposta.status, 201);
+    assert.equal(resposta.body.status, 'Aguardando pagamento');
+    pedidoCancelado = resposta.body.pedidoId;
+    await esperar(
+      async () =>
+        (
+          await sql('SELECT status FROM pedidos WHERE id=?', [pedidoCancelado])
+        )[0]?.status === 'Cancelado'
+    );
+    await esperar(
+      async () =>
+        (
+          await sql('SELECT status FROM estoque_reservas WHERE pedido_id=?', [
+            pedidoCancelado,
+          ])
+        )[0]?.status === 'liberada'
+    );
+    await esperar(
+      async () =>
+        (
+          await sql(
+            'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+            [pedidoCancelado]
+          )
+        ).length === 1
+    );
+    assert.deepEqual(
+      (
+        await sql('SELECT saldo,reservado FROM estoque WHERE produto_id=?', [
+          produtoCancelamento,
+        ])
+      )[0],
+      { saldo: 1, reservado: 0 }
+    );
+    for (const simularRecusa of [true, false]) {
+      const r = await post('pagamento', 3003, '/cobrancas', {
+        pedidoId: pedidoCancelado,
+        valor: 10,
+        simularRecusa,
+      });
+      assert.equal(r.status, 409);
+    }
+    assert.equal(
+      (
+        await sql('SELECT * FROM cobrancas WHERE pedido_id=?', [
+          pedidoCancelado,
+        ])
+      ).length,
+      1
+    );
+    assert.equal(
+      (
+        await sql('SELECT * FROM pagamento_eventos WHERE pedido_id=?', [
+          pedidoCancelado,
+        ])
+      ).length,
+      1
+    );
+    const msg = (
+      await sql('SELECT mensagem FROM notificacoes WHERE pedido_id=?', [
+        pedidoCancelado,
+      ])
+    )[0].mensagem;
+    assert.match(msg, /Cancelado.*pagamento recusado/);
+  });
+  await test('duplicatas e aprovação contraditória não reabrem pedido cancelado nem baixam estoque', async () => {
+    for (const evento of [
+      'PagamentoRecusado',
+      'PagamentoAprovado',
+      'PagamentoRecusado',
+    ])
+      await publicar(
+        evento === 'PagamentoAprovado'
+          ? 'pagamento.aprovado'
+          : 'pagamento.recusado',
+        { evento, pedidoId: pedidoCancelado }
+      );
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(
+      (await sql('SELECT status FROM pedidos WHERE id=?', [pedidoCancelado]))[0]
+        .status,
+      'Cancelado'
+    );
+    assert.deepEqual(
+      (
+        await sql('SELECT saldo,reservado FROM estoque WHERE produto_id=?', [
+          produtoCancelamento,
+        ])
+      )[0],
+      { saldo: 1, reservado: 0 }
+    );
+    assert.equal(
+      (
+        await sql(
+          'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+          [pedidoCancelado]
+        )
+      ).length,
+      1
+    );
+  });
+  await test('nova compra após cancelamento passa por reserva e pode ser aprovada', async () => {
+    const r = await post('gateway', 3000, '/checkout', {
+      clienteId: clienteCancelamento,
+      itens: [item(produtoCancelamento, 1)],
+    });
+    assert.equal(r.status, 201);
+    pedidoNovo = r.body.pedidoId;
+    assert.notEqual(pedidoNovo, pedidoCancelado);
+    await esperar(
+      async () =>
+        (await sql('SELECT status FROM pedidos WHERE id=?', [pedidoNovo]))[0]
+          ?.status === 'Pago'
+    );
+    await esperar(
+      async () =>
+        (
+          await sql('SELECT status FROM estoque_reservas WHERE pedido_id=?', [
+            pedidoNovo,
+          ])
+        )[0]?.status === 'baixada'
+    );
+    await esperar(
+      async () =>
+        (
+          await sql(
+            'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+            [pedidoNovo]
+          )
+        ).length === 1
+    );
+    assert.deepEqual(
+      (
+        await sql('SELECT saldo,reservado FROM estoque WHERE produto_id=?', [
+          produtoCancelamento,
+        ])
+      )[0],
+      { saldo: 0, reservado: 0 }
+    );
+  });
+  await test('recusa contraditória e aprovação duplicada não cancelam nem liberam pedido pago', async () => {
+    for (const evento of [
+      'PagamentoRecusado',
+      'PagamentoAprovado',
+      'PagamentoRecusado',
+    ])
+      await publicar(
+        evento === 'PagamentoAprovado'
+          ? 'pagamento.aprovado'
+          : 'pagamento.recusado',
+        { evento, pedidoId: pedidoNovo }
+      );
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(
+      (await sql('SELECT status FROM pedidos WHERE id=?', [pedidoNovo]))[0]
+        .status,
+      'Pago'
+    );
+    assert.equal(
+      (
+        await sql('SELECT status FROM estoque_reservas WHERE pedido_id=?', [
+          pedidoNovo,
+        ])
+      )[0].status,
+      'baixada'
+    );
+    assert.deepEqual(
+      (
+        await sql('SELECT saldo,reservado FROM estoque WHERE produto_id=?', [
+          produtoCancelamento,
+        ])
+      )[0],
+      { saldo: 0, reservado: 0 }
+    );
+    assert.equal(
+      (
+        await sql(
+          'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+          [pedidoNovo]
+        )
+      ).length,
+      1
+    );
+  });
+  await test('nova compra sem estoque após cancelamento é bloqueada antes de cobrar', async () => {
+    const antes = (await sql('SELECT COUNT(*) AS total FROM cobrancas'))[0]
+      .total;
+    const r = await post('gateway', 3000, '/checkout', {
+      clienteId: clienteCancelamento + '-sem-saldo',
+      itens: [item(produtoCancelamento, 1)],
+    });
+    assert.equal(r.status, 409);
+    assert.equal(
+      (await sql('SELECT COUNT(*) AS total FROM cobrancas'))[0].total,
+      antes
+    );
+    assert.equal(
+      (
+        await sql('SELECT * FROM pedidos WHERE cliente_id=?', [
+          clienteCancelamento + '-sem-saldo',
+        ])
+      ).length,
+      0
+    );
+  });
+  await test('conclusões concorrentes usam transição atômica persistida e sobrevivem a nova instância', async () => {
+    const Repo = require(
+      root + 'pedidos/dist/adapters/out/pedido-repositorio-mysql'
+    );
+    const Caso = require(
+      root + 'pedidos/dist/application/usecases/processar-resultado-pagamento'
+    );
+    const inserido = await sql(
+      'INSERT INTO pedidos (cliente_id,status,total) VALUES (?,?,10)',
+      [clienteCancelamento + '-concorrencia', 'Aguardando pagamento']
+    );
+    const id = inserido.insertId;
+    const mensagens = [];
+    const deps = {
+      unidadeDeTrabalho: {
+        executar: (operacao) =>
+          new PedidosUow({ pool }).executar((ctx) =>
+            operacao({
+              ...ctx,
+              eventos: {
+                adicionar: async (id, msg) => {
+                  await ctx.eventos.adicionar(id, msg);
+                  mensagens.push(msg);
+                },
+              },
+            })
+          ),
+      },
+    };
+    await Promise.all(
+      ['PagamentoRecusado', 'PagamentoAprovado', 'PagamentoRecusado'].map(
+        (evento) => new Caso(deps).executar({ evento, pedidoId: id })
+      )
+    );
+    const status = (await sql('SELECT status FROM pedidos WHERE id=?', [id]))[0]
+      .status;
+    assert.ok(['Pago', 'Cancelado'].includes(status));
+    for (const evento of ['PagamentoAprovado', 'PagamentoRecusado'])
+      await new Caso(deps).executar({ evento, pedidoId: id });
+    assert.equal(
+      (await sql('SELECT status FROM pedidos WHERE id=?', [id]))[0].status,
+      status
+    );
+    assert.equal(mensagens.length, 1);
+    assert.equal(mensagens[0].status, status);
+  });
+  await test('falha técnica do gateway reverte cobrança/outbox sem transformar o pedido em cancelado', async () => {
+    const Repo = require(
+      root + 'pagamento/dist/adapters/out/cobranca-repositorio-mysql'
+    );
+    const inserido = await sql(
+      'INSERT INTO pedidos (cliente_id,status,total) VALUES (?,?,10)',
+      [clienteCancelamento + '-falha-tecnica', 'Aguardando pagamento']
+    );
+    const id = inserido.insertId;
+    await assert.rejects(
+      new CobrarLocal({
+        unidadeDeTrabalho: new CobrancaUow({ pool }),
+        gatewayPagamento: {
+          autorizar: async () => {
+            throw new TypeError('falha técnica de comunicação');
+          },
+        },
+        eventosPublicador: { publicar: async () => {} },
+      }).executar({ pedidoId: id, valor: 10 }),
+      /falha técnica/
+    );
+    assert.equal(
+      (await sql('SELECT status FROM pedidos WHERE id=?', [id]))[0].status,
+      'Aguardando pagamento'
+    );
+    assert.equal(
+      (await sql('SELECT * FROM cobrancas WHERE pedido_id=?', [id])).length,
+      0
+    );
+    assert.equal(
+      (await sql('SELECT * FROM pagamento_eventos WHERE pedido_id=?', [id]))
+        .length,
+      0
+    );
+    assert.equal(
+      (
+        await sql(
+          'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+          [id]
+        )
+      ).length,
+      0
+    );
+  });
   await test('invariante global: nenhum saldo negativo ou reserva acima do saldo', async () => {
     assert.equal(
       (

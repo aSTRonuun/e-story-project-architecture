@@ -1,3 +1,4 @@
+import { erro } from '../../domain/erro';
 import type { ItemReserva, ResultadoReserva } from '../../application/ports';
 import type { EstoqueApi } from '../../application/ports';
 
@@ -18,6 +19,8 @@ class EstoqueApiHttp implements EstoqueApi {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ pedidoId, itens }),
     });
+    if (!resposta.ok)
+      throw erro(502, 'falha tecnica na API externa: HTTP ' + resposta.status);
     return (await resposta.json()) as ResultadoReserva; // { ok, motivo? }
   }
 }

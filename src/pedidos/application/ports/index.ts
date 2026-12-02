@@ -1,4 +1,9 @@
-import type { Pedido, ItemPedido, StatusPedido } from '../../domain/pedido';
+import type {
+  Pedido,
+  ItemPedido,
+  StatusPedido,
+  StatusConclusaoPagamento,
+} from '../../domain/pedido';
 export interface ItemReserva {
   produtoId: number;
   quantidade: number;
@@ -39,6 +44,10 @@ export interface PedidoRepositorio {
     clienteId: string
   ): Promise<PedidoPersistido | null>;
   atualizarStatus(id: number, status: StatusPedido): Promise<void>;
+  atualizarStatusSePendente(
+    id: number,
+    status: StatusConclusaoPagamento
+  ): Promise<boolean>;
   buscarProdutos(ids: number[]): Promise<ProdutoMock[]>;
   remover(pedidoId: number): Promise<void>;
 }
@@ -104,4 +113,15 @@ export interface FinalizarCompraPorta {
 }
 export interface ProcessarResultadoPagamentoPorta {
   executar(dados: EventoPagamento): Promise<void>;
+}
+
+export interface PedidoEventoPendente {
+  id: number;
+  routingKey: 'pedido.status.alterado';
+  mensagem: EventoStatus;
+}
+export interface PedidoOutboxRepositorio {
+  adicionar(pedidoId: number, mensagem: EventoStatus): Promise<void>;
+  listarPendentes(): Promise<PedidoEventoPendente[]>;
+  marcarPublicado(id: number): Promise<void>;
 }

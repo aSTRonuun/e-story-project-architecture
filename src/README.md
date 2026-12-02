@@ -16,8 +16,12 @@ com `tsconfig.json`, `package.json` e lockfile próprios. Padrão hexagonal:
 
 ### Tratamento de exceções e resiliência
 
-- **Falta de estoque / falha no pagamento (`pedidos`):** `FinalizarCompra` remove o pedido criado caso a reserva de estoque ou a cobrança falhe (erro síncrono ou indisponibilidade), evitando pedidos órfãos.
-- **Perda de notificação / falhas assíncronas (`pedidos`, `estoque`, `notificacao`):** consumidores RabbitMQ utilizam filas `.retry` (TTL + dead-letter para reprocessamento) e `.erro` (DLQ após 3 tentativas), e `ProcessarResultadoPagamento` só marca idempotência após publicar o evento `PedidoStatusAlterado`.
+- **Persistência local:** UoWs em Pedidos, Estoque, Pagamento e Notificação coordenam repositórios da mesma conexão; commit, rollback e liberação ficam em `adapters/out/unidade-de-trabalho-mysql.ts`.
+- **Checkout:** pedido e itens são atômicos. Falha técnica de reserva/cobrança preserva o pedido, pois o efeito remoto pode ter ocorrido; reserva definitivamente recusada remove o pedido não cobrado.
+- **Eventos:** Pedidos e Pagamento gravam outbox na transação do estado/cobrança. O relay publica com confirmação e marca entrega em outra transação; nenhum lock SQL é mantido durante RabbitMQ.
+- **Notificação:** intenção e posse de envio são persistidas antes do provedor; confirmação vem depois. A chave é repassada ao provedor para idempotência. Não há transação SQL durante envio.
+- **Recuperação:** consumidores têm retry/DLQ e Pedidos agora também reconecta ao broker. Não existe Saga global; autorizações incertas e reservas pendentes precisam de reconciliação.
+- **Banco existente:** aplicar `mysql/init/005_unit_of_work.sql` antes de executar a nova versão, sem remover o volume.
 
 ## Rodar tudo (Docker, a partir da raiz do repositório)
 
