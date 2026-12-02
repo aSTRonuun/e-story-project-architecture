@@ -5,6 +5,9 @@ export const STATUS = {
   CANCELADO: 'Cancelado',
 } as const;
 export type StatusPedido = (typeof STATUS)[keyof typeof STATUS];
+export type StatusConclusaoPagamento =
+  | typeof STATUS.PAGO
+  | typeof STATUS.CANCELADO;
 export interface ItemPedido {
   produtoId: number;
   nomeProduto: string;
@@ -59,6 +62,11 @@ export class Pedido {
     this.status = STATUS.PAGO;
   }
   cancelar(): void {
+    if (this.status !== STATUS.AGUARDANDO_PAGAMENTO)
+      throw erro(
+        409,
+        `pedido com status "${this.status}" nao pode ser cancelado`
+      );
     this.status = STATUS.CANCELADO;
   }
   static erro = erro;

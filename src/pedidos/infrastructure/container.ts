@@ -2,7 +2,9 @@ import type { Request, Response, NextFunction } from 'express';
 import { mensagemErro, statusErro } from '../domain/erro';
 // Composicao: monta as dependencias (injecao manual) e devolve o app + consumidor.
 import express = require('express');
-import amqplib = require('amqplib');
+import conectarRabbit = require('./rabbit');
+import UnidadeDeTrabalhoMysql = require('../adapters/out/unidade-de-trabalho-mysql');
+import PublicarEventosPendentes = require('../application/usecases/publicar-eventos-pendentes');
 import mysql = require('mysql2/promise');
 import config = require('./config');
 import PedidoRepositorioMysql = require('../adapters/out/pedido-repositorio-mysql');
@@ -25,26 +27,34 @@ async function criarApp() {
   const estoqueApi = new EstoqueApiHttp({ baseUrl: config.urls.estoque });
   const pagamentoApi = new PagamentoApiHttp({ baseUrl: config.urls.pagamento });
 
-  const conexaoRabbit = await amqplib.connect(config.rabbitmq.url);
-  const canal = await conexaoRabbit.createChannel();
-  await canal.assertExchange(config.rabbitmq.exchange, 'topic', {
-    durable: true,
+  const unidadeDeTrabalho = new UnidadeDeTrabalhoMysql({ pool });
+  const processarResultadoPagamento = new ProcessarResultadoPagamento({
+    unidadeDeTrabalho,
+  });
+  const rabbit = await conectarRabbit(config.rabbitmq, async (canal) => {
+    await canal.assertQueue('notificacao.mudanca-status', { durable: true });
+    await canal.bindQueue(
+      'notificacao.mudanca-status',
+      config.rabbitmq.exchange,
+      'pedido.status.alterado'
+    );
+    await consumidorResultadoPagamento({
+      canal,
+      fila: config.rabbitmq.filaResultadoPagamento,
+      processarResultadoPagamento,
+    });
   });
   const eventosPublicador = new EventosPublicadorRabbit({
     exchange: config.rabbitmq.exchange,
-    publicar: (...args) => canal.publish(...args),
+    publicar: (...args) => rabbit.publicar(...args),
   });
 
   const finalizarCompra = new FinalizarCompra({
-    pedidoRepositorio,
+    unidadeDeTrabalho,
     estoqueApi,
     pagamentoApi,
   });
   const consultarPedido = new ConsultarPedido({ pedidoRepositorio });
-  const processarResultadoPagamento = new ProcessarResultadoPagamento({
-    pedidoRepositorio,
-    eventosPublicador,
-  });
 
   const app = express();
   app.use(express.json());
@@ -58,13 +68,27 @@ async function criarApp() {
     res.status(status).json({ erro: mensagemErro(erro) });
   });
 
-  // consome o resultado do pagamento em paralelo ao servidor HTTP
-  await consumidorResultadoPagamento({
-    canal,
-    fila: config.rabbitmq.filaResultadoPagamento,
-    processarResultadoPagamento,
+  const publicador = new PublicarEventosPendentes({
+    unidadeDeTrabalho,
+    eventosPublicador,
   });
-
+  let executando = false;
+  const worker = setInterval(async () => {
+    if (executando) return;
+    executando = true;
+    try {
+      await publicador.executar();
+    } catch (e) {
+      console.error('[pedidos] outbox:', mensagemErro(e));
+    } finally {
+      executando = false;
+    }
+  }, 1000);
+  app.locals.fechar = async () => {
+    clearInterval(worker);
+    await rabbit.fechar();
+    await pool.end();
+  };
   return app;
 }
 

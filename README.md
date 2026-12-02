@@ -75,7 +75,7 @@ Escritos no padrão **3C** (Card, Conversa, Confirmação).
 ### RF06: Pagar pedido (Cliente, Gateway) — fluxo principal
 - **Card:** Como cliente, quero pagar meu pedido por um meio de pagamento, para concluir a compra.
 - **Conversa:** Quais meios simular (cartão, PIX, boleto)? O retorno do gateway é síncrono ou por evento?
-- **Confirmação:** Dado pagamento aprovado, então o pedido passa a "Pago" e o estoque é baixado definitivamente. Dado pagamento recusado, então o pedido permanece pendente e a reserva é mantida até o prazo de expiração, quando é liberada.
+- **Confirmação:** Dado pagamento aprovado, então o pedido passa a "Pago" e o estoque é baixado definitivamente. Dado pagamento recusado, então o pedido passa a "Cancelado" e a reserva é liberada imediatamente, sem reduzir o saldo total. O pedido cancelado não pode ser pago novamente; outra compra cria um novo pedido e valida/reserva estoque novamente. Falhas técnicas de comunicação não equivalem a recusa definitiva.
 
 ### RF07: Acompanhar pedidos (Cliente)
 - **Card:** Como cliente, quero ver a lista e o status dos meus pedidos, para saber em que etapa estão.
@@ -118,7 +118,7 @@ Cada decisão deve virar um ADR em `docs/adr/`.
 1. **Estilo arquitetural: DECIDIDO** — SOA, com Hexagonal em cada serviço ([ADR-0001](docs/adr/0001-estilo-arquitetural.md)).
 2. **Fronteiras dos serviços: DECIDIDO** — Catálogo, Estoque, Pedidos (inclui carrinho), Pagamento, Notificação e Identidade no C4; a demonstração implementa Pedidos, Estoque, Pagamento e Notificação ([ADR-0002](docs/adr/0002-fronteiras-dos-servicos.md)).
 3. **Comunicação entre serviços: DECIDIDO** — REST síncrono para comandos com resposta imediata e eventos para resultado de pagamento e notificações; API Gateway único como ponto de entrada ([ADR-0003](docs/adr/0003-comunicacao-entre-servicos.md)).
-4. **Reserva de estoque: DECIDIDO** — na criação do pedido; baixa no pagamento aprovado e liberação no recusado ([ADR-0004](docs/adr/0004-reserva-de-estoque.md)).
+4. **Reserva de estoque: DECIDIDO** — na criação do pedido; baixa no pagamento aprovado e cancelamento com liberação no recusado ([ADR-0004](docs/adr/0004-reserva-de-estoque.md)).
 5. **Retorno do gateway: DECIDIDO** — resposta síncrona da cobrança + evento publicado sempre; o estado final muda só pelo evento ([ADR-0005](docs/adr/0005-retorno-do-gateway.md)).
 6. **Autenticação [A DEFINIR]:** própria ou delegada. Fora da demonstração (cliente fixo).
 
@@ -241,7 +241,7 @@ curl -X POST http://localhost:3000/checkout \
 
 ### Demonstração de falhas ao vivo (requests)
 
-1. **Pagamento recusado** (libera reserva no estoque e notifica recusa):
+1. **Pagamento recusado** (pedido passa a `Cancelado`, libera reserva sem baixar saldo e notifica o motivo):
 ```bash
 curl -X POST http://localhost:3000/checkout \
   -H 'content-type: application/json' \
@@ -264,6 +264,47 @@ curl -X POST http://localhost:3000/checkout \
 docker compose start notificacao
 # -> após religar, a notificação pendente é entregue normalmente
 ```
+
+### Cancelamento por pagamento recusado
+
+O checkout continua respondendo inicialmente `Aguardando pagamento`. Após o evento,
+o status definitivo é `Pago` ou `Cancelado`, consultável pelo Gateway. O aviso de
+cancelamento inclui o motivo `pagamento recusado`. Repetir uma cobrança recusada
+retorna HTTP 409; para comprar novamente, use um novo checkout.
+
+A revisão do [ADR-0004](docs/adr/0004-reserva-de-estoque.md) foi aprovada em
+01/12/2026. O schema e os dados existentes são preservados; os relatórios anteriores
+registram decisões e resultados históricos. O relatório desta alteração está em
+[RELATORIO-CANCELAMENTO.txt](RELATORIO-CANCELAMENTO.txt).
+
+O frontend real já renderiza o status retornado. Seu modo de apresentação ainda
+simula `Aguardando pagamento` mesmo na recusa e deve ser alinhado pela equipe do
+frontend; nenhum arquivo do frontend foi alterado nesta implementação.
+
+### Unit of Work e integridade local
+
+Pedidos, Estoque, Pagamento e Notificação possuem uma porta `UnidadeDeTrabalho`
+e adaptadores MySQL que fornecem repositórios na mesma conexão transacional.
+Gateway não usa UoW, pois não possui persistência. Chamadas HTTP, envio e RabbitMQ
+ocorrem fora das transações. Pedidos e Pagamento gravam seus eventos em outboxes
+locais e os publicam depois do commit, com recuperação e consumidores idempotentes.
+
+**Banco já inicializado:** antes de subir esta versão, aplique somente a migração
+aditiva abaixo. Em volumes novos ela roda pelo entrypoint junto dos demais scripts.
+
+```bash
+docker compose exec -T mysql mysql -uroot -proot loja_virtual < src/mysql/init/005_unit_of_work.sql
+```
+
+A migração não apaga dados. Uma falha técnica no checkout preserva o pedido para
+reconciliação; somente uma reserva recusada definitivamente remove o pedido ainda
+não cobrado. Autorizações concorrentes ou incertas retornam 503, sem reautorizar
+automaticamente. Uma recusa definitiva continua cancelando o pedido e retornando
+409 em novas tentativas de cobrança. Intenções de notificação pendentes não são
+exibidas por `GET /notificacoes` até a confirmação do envio.
+
+Diagnóstico, limites, testes, proposta de Saga e referências de Fowler:
+[RELATORIO-UNIT-OF-WORK.md](RELATORIO-UNIT-OF-WORK.md).
 
 ## Equipe e divisão de atividades
 

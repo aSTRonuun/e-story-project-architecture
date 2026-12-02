@@ -6,6 +6,7 @@ import conectarRabbit = require('./rabbit');
 import mysql = require('mysql2/promise');
 import config = require('./config');
 import NotificacaoRepositorioMysql = require('../adapters/out/notificacao-repositorio-mysql');
+import UnidadeDeTrabalhoMysql = require('../adapters/out/unidade-de-trabalho-mysql');
 import CanalEnvioMock = require('../adapters/out/canal-envio-mock');
 import NotificarMudancaStatus = require('../application/usecases/notificar-mudanca-status');
 import ListarNotificacoes = require('../application/usecases/listar-notificacoes');
@@ -20,9 +21,10 @@ async function criarApp() {
   });
 
   const notificacaoRepositorio = new NotificacaoRepositorioMysql({ pool });
+  const unidadeDeTrabalho = new UnidadeDeTrabalhoMysql({ pool });
   const canalEnvio = new CanalEnvioMock();
   const notificarMudancaStatus = new NotificarMudancaStatus({
-    notificacaoRepositorio,
+    unidadeDeTrabalho,
     canalEnvio,
   });
   const listarNotificacoes = new ListarNotificacoes({ notificacaoRepositorio });

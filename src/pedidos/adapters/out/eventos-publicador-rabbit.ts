@@ -5,7 +5,7 @@ type PublicarMensagem = (
   key: string,
   content: Buffer,
   options: Options.Publish
-) => boolean;
+) => Promise<void>;
 import type { EventosPublicador } from '../../application/ports';
 
 // Adaptador de saida: publica eventos no RabbitMQ (exchange topic "loja.eventos").
@@ -25,7 +25,7 @@ class EventosPublicadorRabbit implements EventosPublicador {
   }
 
   async publicar(routingKey: 'pedido.status.alterado', mensagem: EventoStatus) {
-    this.publicarMensagem(
+    await this.publicarMensagem(
       this.exchange,
       routingKey,
       Buffer.from(JSON.stringify(mensagem)),

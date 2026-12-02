@@ -1,115 +1,93 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type {
+  CobrancaRepositorio,
   CobrancaPersistida,
-  EventosPublicador,
-  EventoPagamento,
-  RoutingPagamento,
 } from '../../application/ports';
-import type Cobranca = require('../../domain/cobranca');
-type CobrancaLinha = RowDataPacket & CobrancaPersistida;
-interface EventoLinha extends RowDataPacket {
-  id: number;
-  pedido_id: number;
-  routing_key: RoutingPagamento;
-  mensagem: string | EventoPagamento;
-}
-import type {
-  Pool,
-  PoolConnection,
-  RowDataPacket,
-  ResultSetHeader,
-} from 'mysql2/promise';
-import type { CobrancaRepositorio } from '../../application/ports';
+import { erro } from '../../domain/erro';
+type Linha = RowDataPacket & CobrancaPersistida;
 class CobrancaRepositorioMysql implements CobrancaRepositorio {
-  private readonly pool: Pool;
-
-  constructor({ pool }: { pool: Pool }) {
-    this.pool = pool;
-  }
-  async obterOuCriar(
-    cobranca: Pick<Cobranca, 'pedidoId' | 'valor'>,
-    simularRecusa: boolean,
-    autorizar: () => Promise<boolean>
-  ): Promise<CobrancaPersistida> {
-    const c = await this.pool.getConnection();
-    try {
-      await c.beginTransaction();
-      // Inserção provisória fica invisível até a autorização e outbox serem confirmadas.
-      await c.execute<ResultSetHeader>(
-        'INSERT INTO cobrancas (pedido_id,valor,status,simular_recusa) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE pedido_id=pedido_id',
-        [cobranca.pedidoId, cobranca.valor, 'recusada', simularRecusa]
-      );
-      const [[linha]] = await c.execute<CobrancaLinha[]>(
-        'SELECT * FROM cobrancas WHERE pedido_id=? FOR UPDATE',
-        [cobranca.pedidoId]
-      );
+  constructor(private readonly dependencias: { pool: Pick<Pool, 'execute'> }) {}
+  async iniciar(
+    cobranca: { pedidoId: number; valor: number },
+    simularRecusa: boolean
+  ): Promise<CobrancaPersistida | null> {
+    const c = this.dependencias.pool;
+    // Inscrição durável impede outra instância de autorizar o mesmo pedido.
+    const token = randomUUID();
+    await c.execute<ResultSetHeader>(
+      'INSERT INTO pagamento_processamentos (pedido_id,valor,simular_recusa,estado,token) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE pedido_id=pedido_id',
+      [cobranca.pedidoId, cobranca.valor, simularRecusa, 'processando', token]
+    );
+    const [[processamento]] = await c.execute<
+      (RowDataPacket & { token: string })[]
+    >('SELECT token FROM pagamento_processamentos WHERE pedido_id=?', [
+      cobranca.pedidoId,
+    ]);
+    const [[linha]] = await c.execute<Linha[]>(
+      'SELECT * FROM cobrancas WHERE pedido_id=? FOR UPDATE',
+      [cobranca.pedidoId]
+    );
+    if (linha) {
+      if (linha.status === 'recusada')
+        throw erro(
+          409,
+          'pedido cancelado por pagamento recusado; crie um novo pedido'
+        );
       if (
         Number(linha.valor) !== cobranca.valor ||
         Boolean(linha.simular_recusa) !== simularRecusa
       )
-        throw Object.assign(
-          new Error('pedidoId ja cobrado com outros parametros'),
-          { status: 409 }
-        );
-      const [eventos] = await c.execute<EventoLinha[]>(
-        'SELECT id FROM pagamento_eventos WHERE pedido_id=?',
-        [cobranca.pedidoId]
+        throw erro(409, 'pedidoId ja cobrado com outros parametros');
+      await c.execute(
+        'UPDATE pagamento_processamentos SET estado=? WHERE pedido_id=?',
+        ['concluido', cobranca.pedidoId]
       );
-      if (!eventos.length) {
-        const aprovado = await autorizar();
-        linha.status = aprovado ? 'aprovada' : 'recusada';
-        await c.execute<ResultSetHeader>(
-          'UPDATE cobrancas SET status=? WHERE id=?',
-          [linha.status, linha.id]
-        );
-        const mensagem: EventoPagamento = {
-          evento: aprovado ? 'PagamentoAprovado' : 'PagamentoRecusado',
-          pedidoId: cobranca.pedidoId,
-          valor: cobranca.valor,
-          data: new Date().toISOString(),
-        };
-        await c.execute<ResultSetHeader>(
-          'INSERT INTO pagamento_eventos (pedido_id,routing_key,mensagem) VALUES (?,?,?)',
-          [
-            cobranca.pedidoId,
-            aprovado ? 'pagamento.aprovado' : 'pagamento.recusado',
-            JSON.stringify(mensagem),
-          ]
-        );
-      }
-      await c.commit();
       return linha;
-    } catch (e) {
-      await c.rollback();
-      throw e;
-    } finally {
-      c.release();
     }
-  }
-  async publicarPendentes(publicador: EventosPublicador) {
-    const c = await this.pool.getConnection();
-    try {
-      await c.beginTransaction();
-      const [linhas] = await c.execute<EventoLinha[]>(
-        'SELECT * FROM pagamento_eventos WHERE publicado=FALSE ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED'
+    if (processamento.token !== token)
+      throw erro(
+        503,
+        'cobranca em processamento ou resultado incerto; reconciliar antes de tentar novamente'
       );
-      for (const linha of linhas) {
-        const mensagem: EventoPagamento =
-          typeof linha.mensagem === 'string'
-            ? JSON.parse(linha.mensagem)
-            : linha.mensagem;
-        await publicador.publicar(linha.routing_key, mensagem);
-        await c.execute<ResultSetHeader>(
-          'UPDATE pagamento_eventos SET publicado=TRUE WHERE id=?',
-          [linha.id]
-        );
-      }
-      await c.commit();
-    } catch (e) {
-      await c.rollback();
-      throw e;
-    } finally {
-      c.release();
-    }
+    return null;
+  }
+  async concluir(
+    cobranca: { pedidoId: number; valor: number },
+    simularRecusa: boolean,
+    aprovado: boolean
+  ): Promise<CobrancaPersistida> {
+    const c = this.dependencias.pool;
+    const [processos] = await c.execute<RowDataPacket[]>(
+      'SELECT pedido_id FROM pagamento_processamentos WHERE pedido_id=? AND estado=? FOR UPDATE',
+      [cobranca.pedidoId, 'processando']
+    );
+    if (!processos.length)
+      throw erro(409, 'autorizacao sem processamento ativo');
+    await c.execute(
+      'INSERT INTO cobrancas (pedido_id,valor,status,simular_recusa) VALUES (?,?,?,?)',
+      [
+        cobranca.pedidoId,
+        cobranca.valor,
+        aprovado ? 'aprovada' : 'recusada',
+        simularRecusa,
+      ]
+    );
+    await c.execute(
+      'UPDATE pagamento_processamentos SET estado=? WHERE pedido_id=?',
+      ['concluido', cobranca.pedidoId]
+    );
+    const [[linha]] = await c.execute<Linha[]>(
+      'SELECT * FROM cobrancas WHERE pedido_id=?',
+      [cobranca.pedidoId]
+    );
+    return linha;
+  }
+  async marcarIncerta(pedidoId: number): Promise<void> {
+    await this.dependencias.pool.execute(
+      'UPDATE pagamento_processamentos SET estado=? WHERE pedido_id=? AND estado=?',
+      ['incerto', pedidoId, 'processando']
+    );
   }
 }
 export = CobrancaRepositorioMysql;

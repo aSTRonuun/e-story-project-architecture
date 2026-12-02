@@ -61,8 +61,12 @@ async function publicar(id) {
     await publicar(id);
     await esperar(
       async () =>
-        (await sql('SELECT * FROM notificacoes WHERE pedido_id=?', [id]))
-          .length === 1
+        (
+          await sql(
+            'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+            [id]
+          )
+        ).length === 1
     );
     await esperar(
       async () =>
@@ -88,8 +92,12 @@ async function publicar(id) {
         { saldo: 4, reservado: 1 }
       );
       assert.equal(
-        (await sql('SELECT * FROM notificacoes WHERE pedido_id=?', [id]))
-          .length,
+        (
+          await sql(
+            'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+            [id]
+          )
+        ).length,
         1
       );
       const consulta = await (
@@ -153,8 +161,12 @@ async function publicar(id) {
       await publicar(id);
       await new Promise((r) => setTimeout(r, 500));
       assert.equal(
-        (await sql('SELECT * FROM notificacoes WHERE pedido_id=?', [id]))
-          .length,
+        (
+          await sql(
+            'SELECT * FROM notificacoes WHERE pedido_id=? AND enviado_em IS NOT NULL',
+            [id]
+          )
+        ).length,
         1
       );
       console.log(

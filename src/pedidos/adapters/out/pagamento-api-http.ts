@@ -1,3 +1,4 @@
+import { erro } from '../../domain/erro';
 import type { ResultadoCobranca } from '../../application/ports';
 import type { PagamentoApi } from '../../application/ports';
 
@@ -20,6 +21,8 @@ class PagamentoApiHttp implements PagamentoApi {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ pedidoId, valor, ...opcoes }),
     });
+    if (!resposta.ok)
+      throw erro(502, 'falha tecnica na API externa: HTTP ' + resposta.status);
     return (await resposta.json()) as ResultadoCobranca; // { status }
   }
 }

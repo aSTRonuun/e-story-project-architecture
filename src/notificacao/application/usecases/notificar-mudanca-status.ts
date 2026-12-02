@@ -1,22 +1,20 @@
+import type { UnidadeDeTrabalho } from '../ports/unidade-de-trabalho';
+import { mensagemErro } from '../../domain/erro';
 import { registro } from '../../domain/erro';
 import type { Aviso } from '../ports';
-import type {
-  NotificarMudancaStatusPorta,
-  NotificacaoRepositorio,
-  CanalEnvio,
-} from '../ports';
+import type { NotificarMudancaStatusPorta, CanalEnvio } from '../ports';
 class NotificarMudancaStatus implements NotificarMudancaStatusPorta {
-  private readonly notificacaoRepositorio: NotificacaoRepositorio;
+  private readonly unidadeDeTrabalho: UnidadeDeTrabalho;
   private readonly canalEnvio: CanalEnvio;
 
   constructor({
-    notificacaoRepositorio,
+    unidadeDeTrabalho,
     canalEnvio,
   }: {
-    notificacaoRepositorio: NotificacaoRepositorio;
+    unidadeDeTrabalho: UnidadeDeTrabalho;
     canalEnvio: CanalEnvio;
   }) {
-    this.notificacaoRepositorio = notificacaoRepositorio;
+    this.unidadeDeTrabalho = unidadeDeTrabalho;
     this.canalEnvio = canalEnvio;
   }
   async executar(dados: unknown) {
@@ -49,17 +47,34 @@ class NotificarMudancaStatus implements NotificarMudancaStatusPorta {
       mensagem: `Seu pedido ${pedidoId} mudou para "${status}"${motivo ? `: ${motivo}` : ''}`,
       enviadoEm: new Date().toISOString(),
     };
-    await this.notificacaoRepositorio.enviarUmaVez(
-      chave,
-      notificacao,
-      async () => {
-        const resultado = await this.canalEnvio.enviar({
-          ...notificacao,
-          chave,
-        });
-        if (!resultado?.ok) throw new Error('envio nao confirmado');
-      }
+    const entrega = await this.unidadeDeTrabalho.executar(({ notificacoes }) =>
+      notificacoes.prepararEnvio(chave, notificacao)
     );
+    if (!entrega) return;
+    try {
+      // O provedor recebe a chave de idempotência, sem transação SQL aberta.
+      const resultado = await this.canalEnvio.enviar({ ...notificacao, chave });
+      if (!resultado?.ok) throw new Error('envio nao confirmado');
+      await this.unidadeDeTrabalho.executar(({ notificacoes }) =>
+        notificacoes.confirmarEnvio(
+          chave,
+          entrega.versao,
+          notificacao.enviadoEm
+        )
+      );
+    } catch (e) {
+      try {
+        await this.unidadeDeTrabalho.executar(({ notificacoes }) =>
+          notificacoes.liberarEnvio(chave, entrega.versao)
+        );
+      } catch (falha) {
+        console.error(
+          '[notificacao] falha ao liberar envio:',
+          mensagemErro(falha)
+        );
+      }
+      throw e;
+    }
   }
 }
 export = NotificarMudancaStatus;

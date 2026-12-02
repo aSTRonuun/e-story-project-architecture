@@ -1,4 +1,4 @@
-import type { Channel } from 'amqplib';
+import type { ConfirmChannel } from 'amqplib';
 import type {
   EventoPagamento,
   ProcessarResultadoPagamentoPorta,
@@ -6,20 +6,20 @@ import type {
 import { mensagemErro } from '../../domain/erro';
 // Adaptador de entrada: consumidor de eventos do RabbitMQ.
 // Traduz a mensagem em chamada ao caso de uso ProcessarResultadoPagamento.
-function consumidorResultadoPagamento({
+async function consumidorResultadoPagamento({
   canal,
   fila,
   processarResultadoPagamento,
 }: {
-  canal: Channel;
+  canal: ConfirmChannel;
   fila: string;
   processarResultadoPagamento: ProcessarResultadoPagamentoPorta;
 }) {
-  canal.assertQueue(fila, { durable: true });
-  canal.bindQueue(fila, 'loja.eventos', 'pagamento.aprovado');
-  canal.bindQueue(fila, 'loja.eventos', 'pagamento.recusado');
-  canal.assertQueue(fila + '.erro', { durable: true });
-  canal.assertQueue(fila + '.retry', {
+  await canal.assertQueue(fila, { durable: true });
+  await canal.bindQueue(fila, 'loja.eventos', 'pagamento.aprovado');
+  await canal.bindQueue(fila, 'loja.eventos', 'pagamento.recusado');
+  await canal.assertQueue(fila + '.erro', { durable: true });
+  await canal.assertQueue(fila + '.retry', {
     durable: true,
     arguments: {
       'x-message-ttl': 2000,
@@ -27,7 +27,7 @@ function consumidorResultadoPagamento({
       'x-dead-letter-routing-key': fila,
     },
   });
-  canal.prefetch(1);
+  await canal.prefetch(1);
 
   return canal.consume(fila, async (msg) => {
     if (!msg) return;
@@ -43,11 +43,18 @@ function consumidorResultadoPagamento({
           ? fila + '.erro'
           : fila + '.retry';
       try {
-        canal.sendToQueue(destino, msg.content, {
-          persistent: true,
-          contentType: 'application/json',
-          headers: { tentativas: tentativas + 1, erro: mensagemErro(erro) },
-        });
+        await new Promise<void>((resolve, reject) =>
+          canal.sendToQueue(
+            destino,
+            msg.content,
+            {
+              persistent: true,
+              contentType: 'application/json',
+              headers: { tentativas: tentativas + 1, erro: mensagemErro(erro) },
+            },
+            (err) => (err ? reject(err) : resolve())
+          )
+        );
         canal.ack(msg);
       } catch (falha) {
         console.error(

@@ -17,6 +17,19 @@ O README deixava em aberto (RF06) se o retorno do gateway de pagamento é **sín
 2. **Assíncrono:** o serviço de Pagamento **sempre publica** o resultado como evento no broker (`pagamento.aprovado` ou `pagamento.recusado`), independentemente da resposta síncrona.
 3. **O estado final do pedido e do estoque muda apenas pelo evento:** quem consome é quem aplica a mudança (Pedidos muda o status; Estoque baixa ou libera). A resposta síncrona não é usada para atualizar estado — evita dois caminhos concorrentes para a mesma mudança.
 
+Uma recusa definitiva leva o pedido a "Cancelado" conforme a revisão do ADR-0004. Exceções técnicas não são convertidas em recusa. Se o resultado já foi persistido e a publicação falhar, a outbox permanece responsável pela entrega; o resultado não é trocado por recusa.
+
+### Implementação transacional local
+
+A Unit of Work de Pagamento confirma cobrança e intenção de evento na mesma
+transação. A autorização do gateway ocorre entre transações curtas, protegida por
+uma intenção durável por pedido; resultados incertos não são reautorizados sem
+reconciliação. Pedidos também confirma sua mudança de status e evento em uma outbox
+local. Os relays leem pendências, liberam a transação, publicam com confirmação e
+marcam publicação em outra transação. Duplicatas continuam possíveis e idempotentes.
+Não há transação global ou lock MySQL durante HTTP, gateway, envio ou RabbitMQ.
+Detalhes e limites: [relatório de UoW](../../RELATORIO-UNIT-OF-WORK.md).
+
 O gateway externo é **simulado** por um adaptador de saída (`GatewayPagamentoMock`), trocável sem tocar no domínio (RNF02). Na demo, `simularRecusa: true` força o caminho da recusa.
 
 ## Consequências

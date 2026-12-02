@@ -1,3 +1,27 @@
+// Contexto de teste: somente substitutos de repositórios; rollback real é testado em integração.
+const transacaoFake = (contexto) => ({
+  executar: (operacao) => operacao(contexto),
+});
+function criarFinalizar(deps) {
+  const Caso = require('../src/pedidos/dist/application/usecases/finalizar-compra');
+  return new Caso({
+    unidadeDeTrabalho: transacaoFake({ pedidos: deps.pedidoRepositorio }),
+    estoqueApi: deps.estoqueApi,
+    pagamentoApi: deps.pagamentoApi,
+  });
+}
+function criarProcessar(deps) {
+  const Caso = require('../src/pedidos/dist/application/usecases/processar-resultado-pagamento');
+  return new Caso({
+    unidadeDeTrabalho: transacaoFake({
+      pedidos: deps.pedidoRepositorio,
+      eventos: {
+        adicionar: async (id, msg) =>
+          deps.eventosPublicador.publicar('pedido.status.alterado', msg),
+      },
+    }),
+  });
+}
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Reservar = require('../src/estoque/dist/application/usecases/reservar-estoque');
@@ -19,7 +43,9 @@ for (const dados of [
   });
 test('reserva agrupa produtos repetidos e ordena locks', async () => {
   const caso = new Reservar({
-    estoqueRepositorio: { reservar: async (id, itens) => ({ id, itens }) },
+    unidadeDeTrabalho: transacaoFake({
+      estoque: { reservar: async (id, itens) => ({ id, itens }) },
+    }),
   });
   assert.deepEqual(
     await caso.executar({
@@ -68,11 +94,21 @@ for (const dados of [
   test(`cobrança rejeita ${JSON.stringify(dados)}`, async () => {
     await assert.rejects(new Cobrar({}).executar(dados), { status: 400 });
   });
-test('falha do gateway se propaga para rollback do adaptador', async () => {
+test('falha do gateway mantém intenção incerta sem cobrança nem evento de recusa', async () => {
+  let incerta = false;
+  let finalizou = false;
   const caso = new Cobrar({
-    cobrancaRepositorio: {
-      obterOuCriar: async (c, s, autorizar) => autorizar(),
-    },
+    unidadeDeTrabalho: transacaoFake({
+      cobrancas: {
+        iniciar: async () => null,
+        concluir: async () => {
+          finalizou = true;
+        },
+        marcarIncerta: async () => {
+          incerta = true;
+        },
+      },
+    }),
     gatewayPagamento: {
       autorizar: async () => {
         throw new Error('gateway indisponivel');
@@ -83,24 +119,36 @@ test('falha do gateway se propaga para rollback do adaptador', async () => {
     caso.executar({ pedidoId: 1, valor: 10 }),
     /gateway indisponivel/
   );
+  assert.equal(incerta, true);
+  assert.equal(finalizou, false);
 });
 test('falha na publicação preserva resultado síncrono já persistido', async () => {
   const caso = new Cobrar({
-    cobrancaRepositorio: {
-      obterOuCriar: async () => ({ id: 2, status: 'aprovada' }),
-      publicarPendentes: async () => {
-        throw new Error('broker indisponivel');
+    unidadeDeTrabalho: transacaoFake({
+      cobrancas: { iniciar: async () => ({ id: 2, status: 'aprovada' }) },
+      eventos: {
+        listarPendentes: async () => {
+          throw new Error('broker indisponivel');
+        },
       },
-    },
+    }),
   });
   assert.deepEqual(await caso.executar({ pedidoId: 1, valor: 10 }), {
     cobrancaId: 2,
     status: 'aprovado',
   });
 });
-test('notificação propaga falha para o consumidor tentar novamente', async () => {
+test('notificação propaga falha e libera posse para nova tentativa', async () => {
+  let liberou = false;
   const caso = new Notificar({
-    notificacaoRepositorio: { enviarUmaVez: async (k, n, enviar) => enviar() },
+    unidadeDeTrabalho: transacaoFake({
+      notificacoes: {
+        prepararEnvio: async () => ({ id: 1, versao: 1 }),
+        liberarEnvio: async () => {
+          liberou = true;
+        },
+      },
+    }),
     canalEnvio: {
       enviar: async () => {
         throw new Error('falha de envio');
@@ -115,6 +163,7 @@ test('notificação propaga falha para o consumidor tentar novamente', async () 
     }),
     /falha de envio/
   );
+  assert.equal(liberou, true);
 });
 test('notificação rejeita evento inválido', async () => {
   await assert.rejects(new Notificar({}).executar({}), { status: 400 });
@@ -187,11 +236,11 @@ for (const servico of ['estoque', 'notificacao'])
       }
     });
 
-test('pedidos: finalizar compra remove pedido se reserva ou cobranca falhar', async () => {
+test('pedidos: falha técnica de reserva ou cobrança preserva pedido para reconciliação', async () => {
   const FinalizarCompra = require('../src/pedidos/dist/application/usecases/finalizar-compra');
   for (const falha of ['estoque', 'pagamento']) {
     let removido = null;
-    const caso = new FinalizarCompra({
+    const caso = criarFinalizar({
       pedidoRepositorio: {
         buscarProdutos: async () => [{ id: 1, nome: 'Livro', preco: 50 }],
         inserir: async () => 99,
@@ -216,17 +265,17 @@ test('pedidos: finalizar compra remove pedido se reserva ou cobranca falhar', as
     await assert.rejects(() =>
       caso.executar({ clienteId: 1, itens: [{ produtoId: 1, quantidade: 1 }] })
     );
-    assert.equal(removido, 99);
+    assert.equal(removido, null);
   }
 });
 
-test('pedidos: falha ao publicar notificacao permite reprocessamento', async () => {
+test('pedidos: falha ao inserir outbox propaga erro e permite nova transação', async () => {
   const ProcessarResultadoPagamento = require('../src/pedidos/dist/application/usecases/processar-resultado-pagamento');
   let tentativas = 0;
-  const caso = new ProcessarResultadoPagamento({
+  const caso = criarProcessar({
     pedidoRepositorio: {
       buscarPorId: async () => ({ id: 10, status: 'Aguardando pagamento' }),
-      atualizarStatus: async () => {},
+      atualizarStatusSePendente: async () => true,
     },
     eventosPublicador: {
       publicar: async () => {
@@ -240,4 +289,135 @@ test('pedidos: falha ao publicar notificacao permite reprocessamento', async () 
   );
   await caso.executar({ evento: 'PagamentoAprovado', pedidoId: 10 });
   assert.equal(tentativas, 2);
+});
+
+const { Pedido, STATUS } = require('../src/pedidos/dist/domain/pedido');
+const ProcessarPagamento = require('../src/pedidos/dist/application/usecases/processar-resultado-pagamento');
+function repositorioEstado(inicial = STATUS.AGUARDANDO_PAGAMENTO) {
+  let status = inicial;
+  let transicoes = 0;
+  return {
+    buscarPorId: async () => ({ id: 1, status }),
+    atualizarStatusSePendente: async (_id, novo) => {
+      if (status !== STATUS.AGUARDANDO_PAGAMENTO) return false;
+      status = novo;
+      transicoes++;
+      return true;
+    },
+    estado: () => ({ status, transicoes }),
+  };
+}
+for (const primeiro of ['PagamentoAprovado', 'PagamentoRecusado']) {
+  test(`pedido: ${primeiro} é terminal, inclusive após nova instância`, async () => {
+    const repo = repositorioEstado();
+    const avisos = [];
+    const deps = {
+      pedidoRepositorio: repo,
+      eventosPublicador: { publicar: async (_k, msg) => avisos.push(msg) },
+    };
+    await criarProcessar(deps).executar({
+      evento: primeiro,
+      pedidoId: 1,
+    });
+    for (const evento of ['PagamentoAprovado', 'PagamentoRecusado', primeiro])
+      await criarProcessar(deps).executar({ evento, pedidoId: 1 });
+    assert.deepEqual(repo.estado(), {
+      status: primeiro === 'PagamentoAprovado' ? STATUS.PAGO : STATUS.CANCELADO,
+      transicoes: 1,
+    });
+    assert.equal(avisos.length, 1);
+    if (primeiro === 'PagamentoRecusado')
+      assert.equal(avisos[0].motivo, 'pagamento recusado');
+  });
+}
+test('pedido: conclusões concorrentes alteram estado e notificam uma vez', async () => {
+  const repo = repositorioEstado();
+  let avisos = 0;
+  const deps = {
+    pedidoRepositorio: repo,
+    eventosPublicador: {
+      publicar: async () => {
+        avisos++;
+      },
+    },
+  };
+  await Promise.all(
+    ['PagamentoRecusado', 'PagamentoAprovado', 'PagamentoRecusado'].map(
+      (evento) => criarProcessar(deps).executar({ evento, pedidoId: 1 })
+    )
+  );
+  assert.equal(repo.estado().transicoes, 1);
+  assert.equal(avisos, 1);
+});
+test('pedido: falha técnica/resultado desconhecido não cancela', async () => {
+  const repo = repositorioEstado();
+  const caso = criarProcessar({
+    pedidoRepositorio: repo,
+    eventosPublicador: {
+      publicar: async () => assert.fail('não deve notificar'),
+    },
+  });
+  await assert.rejects(caso.executar({ evento: 'FalhaTecnica', pedidoId: 1 }), {
+    status: 400,
+  });
+  assert.deepEqual(repo.estado(), {
+    status: STATUS.AGUARDANDO_PAGAMENTO,
+    transicoes: 0,
+  });
+});
+test('pedido: erro de persistência é propagado sem publicar recusa', async () => {
+  const repo = repositorioEstado();
+  const caso = criarProcessar({
+    pedidoRepositorio: {
+      ...repo,
+      atualizarStatusSePendente: async () => {
+        throw new Error('mysql indisponivel');
+      },
+    },
+    eventosPublicador: {
+      publicar: async () => assert.fail('não deve notificar'),
+    },
+  });
+  await assert.rejects(
+    caso.executar({ evento: 'PagamentoRecusado', pedidoId: 1 }),
+    /mysql indisponivel/
+  );
+  assert.equal(repo.estado().status, STATUS.AGUARDANDO_PAGAMENTO);
+});
+test('domínio: pedido nasce pendente e estados finais não aceitam outra conclusão', () => {
+  const pedido = Pedido.criar({
+    clienteId: 'teste-cancelamento',
+    itens: [
+      { produtoId: 1, nomeProduto: 'Livro', precoUnitario: 10, quantidade: 1 },
+    ],
+  });
+  assert.equal(pedido.status, STATUS.AGUARDANDO_PAGAMENTO);
+  pedido.cancelar();
+  assert.throws(() => pedido.pagar(), { status: 409 });
+  assert.throws(() => pedido.cancelar(), { status: 409 });
+  const pago = Pedido.criar({ clienteId: 'teste', itens: pedido.itens });
+  pago.pagar();
+  assert.throws(() => pago.cancelar(), { status: 409 });
+});
+test('notificação: recusa informa cancelamento e motivo', async () => {
+  let aviso;
+  const caso = new Notificar({
+    unidadeDeTrabalho: transacaoFake({
+      notificacoes: {
+        prepararEnvio: async (_k, n) => {
+          aviso = n;
+          return { id: 1, versao: 1 };
+        },
+        confirmarEnvio: async () => {},
+      },
+    }),
+    canalEnvio: { enviar: async () => ({ ok: true }) },
+  });
+  await caso.executar({
+    evento: 'PedidoStatusAlterado',
+    pedidoId: 1,
+    status: 'Cancelado',
+    motivo: 'pagamento recusado',
+  });
+  assert.match(aviso.mensagem, /Cancelado.*pagamento recusado/);
 });

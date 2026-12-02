@@ -1,18 +1,25 @@
-import type { ReservarEstoquePorta, EstoqueRepositorio } from '../ports';
+import { mensagemErro } from '../../domain/erro';
+import type { ResultadoReserva } from '../ports';
+import type { UnidadeDeTrabalho } from '../ports/unidade-de-trabalho';
+import type { ReservarEstoquePorta } from '../ports';
 import { normalizarReserva } from '../../domain/reserva';
 class ReservarEstoque implements ReservarEstoquePorta {
-  private readonly estoqueRepositorio: EstoqueRepositorio;
+  private readonly unidadeDeTrabalho: UnidadeDeTrabalho;
 
-  constructor({
-    estoqueRepositorio,
-  }: {
-    estoqueRepositorio: EstoqueRepositorio;
-  }) {
-    this.estoqueRepositorio = estoqueRepositorio;
+  constructor({ unidadeDeTrabalho }: { unidadeDeTrabalho: UnidadeDeTrabalho }) {
+    this.unidadeDeTrabalho = unidadeDeTrabalho;
   }
-  async executar(dados: unknown) {
+  async executar(dados: unknown): Promise<ResultadoReserva> {
     const { pedidoId, itens } = normalizarReserva(dados);
-    return this.estoqueRepositorio.reservar(pedidoId, itens);
+    try {
+      return await this.unidadeDeTrabalho.executar(({ estoque }) =>
+        estoque.reservar(pedidoId, itens)
+      );
+    } catch (erro) {
+      if (mensagemErro(erro) === 'estoque_insuficiente')
+        return { ok: false, motivo: 'estoque_insuficiente' };
+      throw erro;
+    }
   }
 }
 export = ReservarEstoque;

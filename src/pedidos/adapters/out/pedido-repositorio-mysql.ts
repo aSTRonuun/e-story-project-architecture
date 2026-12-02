@@ -1,4 +1,10 @@
-import type { Pedido, ItemPedido, StatusPedido } from '../../domain/pedido';
+import type {
+  Pedido,
+  ItemPedido,
+  StatusPedido,
+  StatusConclusaoPagamento,
+} from '../../domain/pedido';
+import { STATUS } from '../../domain/pedido';
 import type { PedidoPersistido, ProdutoMock } from '../../application/ports';
 type PedidoLinha = RowDataPacket & Omit<PedidoPersistido, 'itens'>;
 type ItemLinha = RowDataPacket & PedidoPersistido['itens'][number];
@@ -14,9 +20,9 @@ import type { PedidoRepositorio } from '../../application/ports';
 // Adaptador de saida: persistencia em MySQL.
 // Tambem le a tabela de produtos (dados mockados - sem servico de Catalogo na demo).
 class PedidoRepositorioMysql implements PedidoRepositorio {
-  private readonly pool: Pool;
+  private readonly pool: Pick<Pool, 'execute'>;
 
-  constructor({ pool }: { pool: Pool }) {
+  constructor({ pool }: { pool: Pick<Pool, 'execute'> }) {
     this.pool = pool;
   }
 
@@ -79,6 +85,18 @@ class PedidoRepositorioMysql implements PedidoRepositorio {
       'UPDATE pedidos SET status = ? WHERE id = ?',
       [status, id]
     );
+  }
+
+  // A primeira conclusão vence, inclusive entre consumidores concorrentes/reinícios.
+  async atualizarStatusSePendente(
+    id: number,
+    status: StatusConclusaoPagamento
+  ) {
+    const [resultado] = await this.pool.execute<ResultSetHeader>(
+      'UPDATE pedidos SET status = ? WHERE id = ? AND status = ?',
+      [status, id, STATUS.AGUARDANDO_PAGAMENTO]
+    );
+    return resultado.affectedRows === 1;
   }
 
   // Mock do Catalogo (RF01/RF02 ficam fora da demo): nome e preco vem do seed.

@@ -21,15 +21,31 @@ export interface EventosPublicador {
     mensagem: EventoPagamento
   ): Promise<void>;
 }
-export interface PersistenciaOutbox {
-  publicarPendentes(publicador: EventosPublicador): Promise<void>;
+export interface PagamentoEventoPendente {
+  id: number;
+  routingKey: RoutingPagamento;
+  mensagem: EventoPagamento;
 }
-export interface CobrancaRepositorio extends PersistenciaOutbox {
-  obterOuCriar(
+export interface PagamentoOutboxRepositorio {
+  adicionar(
+    pedidoId: number,
+    routingKey: RoutingPagamento,
+    mensagem: EventoPagamento
+  ): Promise<void>;
+  listarPendentes(): Promise<PagamentoEventoPendente[]>;
+  marcarPublicado(id: number): Promise<void>;
+}
+export interface CobrancaRepositorio {
+  iniciar(
+    cobranca: Pick<Cobranca, 'pedidoId' | 'valor'>,
+    simularRecusa: boolean
+  ): Promise<CobrancaPersistida | null>;
+  concluir(
     cobranca: Pick<Cobranca, 'pedidoId' | 'valor'>,
     simularRecusa: boolean,
-    autorizar: () => Promise<boolean>
+    aprovado: boolean
   ): Promise<CobrancaPersistida>;
+  marcarIncerta(pedidoId: number): Promise<void>;
 }
 export interface GatewayPagamento {
   autorizar(

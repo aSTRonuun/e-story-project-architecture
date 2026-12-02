@@ -1,30 +1,22 @@
 import { registro, mensagemErro } from '../../domain/erro';
-import type { ResultadoCobranca } from '../ports';
+import type { UnidadeDeTrabalho } from '../ports/unidade-de-trabalho';
 import type {
   CobrarPedidoPorta,
-  CobrancaRepositorio,
   GatewayPagamento,
   EventosPublicador,
+  ResultadoCobranca,
+  EventoPagamento,
 } from '../ports';
 import Cobranca = require('../../domain/cobranca');
+import PublicarEventosPendentes = require('./publicar-eventos-pendentes');
 class CobrarPedido implements CobrarPedidoPorta {
-  private readonly cobrancaRepositorio: CobrancaRepositorio;
-  private readonly gatewayPagamento: GatewayPagamento;
-  private readonly eventosPublicador: EventosPublicador;
-
-  constructor({
-    cobrancaRepositorio,
-    gatewayPagamento,
-    eventosPublicador,
-  }: {
-    cobrancaRepositorio: CobrancaRepositorio;
-    gatewayPagamento: GatewayPagamento;
-    eventosPublicador: EventosPublicador;
-  }) {
-    this.cobrancaRepositorio = cobrancaRepositorio;
-    this.gatewayPagamento = gatewayPagamento;
-    this.eventosPublicador = eventosPublicador;
-  }
+  constructor(
+    private readonly dependencias: {
+      unidadeDeTrabalho: UnidadeDeTrabalho;
+      gatewayPagamento: GatewayPagamento;
+      eventosPublicador: EventosPublicador;
+    }
+  ) {}
   async executar(dados: unknown): Promise<ResultadoCobranca> {
     const {
       pedidoId,
@@ -36,34 +28,67 @@ class CobrarPedido implements CobrarPedidoPorta {
       throw Object.assign(new Error('simularRecusa deve ser booleano'), {
         status: 400,
       });
-    const salva = await this.cobrancaRepositorio.obterOuCriar(
-      cobranca,
-      simularRecusa,
-      async () => {
-        const autorizacao = await this.gatewayPagamento.autorizar(
+    let salva = await this.dependencias.unidadeDeTrabalho.executar(
+      ({ cobrancas }) => cobrancas.iniciar(cobranca, simularRecusa)
+    );
+    if (!salva) {
+      try {
+        // Não há conexão/transação MySQL retida durante o gateway.
+        const resultado = await this.dependencias.gatewayPagamento.autorizar(
           cobranca.valor,
-          {
-            simularRecusa,
+          { simularRecusa }
+        );
+        if (typeof resultado?.aprovado !== 'boolean')
+          throw new Error('resposta invalida do gateway');
+        const aprovado = resultado.aprovado;
+        salva = await this.dependencias.unidadeDeTrabalho.executar(
+          async ({ cobrancas, eventos }) => {
+            const salva = await cobrancas.concluir(
+              cobranca,
+              simularRecusa,
+              aprovado
+            );
+            const mensagem: EventoPagamento = {
+              evento: aprovado ? 'PagamentoAprovado' : 'PagamentoRecusado',
+              pedidoId: cobranca.pedidoId,
+              valor: cobranca.valor,
+              data: new Date().toISOString(),
+            };
+            await eventos.adicionar(
+              cobranca.pedidoId,
+              aprovado ? 'pagamento.aprovado' : 'pagamento.recusado',
+              mensagem
+            );
+            return salva;
           }
         );
-        if (typeof autorizacao?.aprovado !== 'boolean')
-          throw new Error('resposta invalida do gateway');
-        return autorizacao.aprovado;
+      } catch (e) {
+        // Não reautorizar automaticamente um resultado externo desconhecido.
+        try {
+          await this.dependencias.unidadeDeTrabalho.executar(({ cobrancas }) =>
+            cobrancas.marcarIncerta(cobranca.pedidoId)
+          );
+        } catch (falha) {
+          console.error(
+            '[pagamento] falha ao registrar incerteza:',
+            mensagemErro(falha)
+          );
+        }
+        throw e;
       }
-    );
-    // A outbox permanece pendente se o broker falhar. O worker repete a publicação.
+    }
     try {
       await this.republicarPendentes();
     } catch (e) {
-      console.error('[pagamento] evento pendente na outbox:', mensagemErro(e));
+      console.error('[pagamento] outbox pendente:', mensagemErro(e));
     }
     return {
       cobrancaId: salva.id,
       status: salva.status === 'aprovada' ? 'aprovado' : 'recusado',
     };
   }
-  async republicarPendentes() {
-    return this.cobrancaRepositorio.publicarPendentes(this.eventosPublicador);
+  async republicarPendentes(): Promise<void> {
+    await new PublicarEventosPendentes(this.dependencias).executar();
   }
 }
 export = CobrarPedido;

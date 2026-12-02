@@ -5,7 +5,7 @@ import express = require('express');
 import conectarRabbit = require('./rabbit');
 import mysql = require('mysql2/promise');
 import config = require('./config');
-import CobrancaRepositorioMysql = require('../adapters/out/cobranca-repositorio-mysql');
+import UnidadeDeTrabalhoMysql = require('../adapters/out/unidade-de-trabalho-mysql');
 import GatewayPagamentoMock = require('../adapters/out/gateway-pagamento-mock');
 import EventosPublicadorRabbit = require('../adapters/out/eventos-publicador-rabbit');
 import CobrarPedido = require('../application/usecases/cobrar-pedido');
@@ -35,7 +35,7 @@ async function criarApp() {
     );
   });
 
-  const cobrancaRepositorio = new CobrancaRepositorioMysql({ pool });
+  const unidadeDeTrabalho = new UnidadeDeTrabalhoMysql({ pool });
   const gatewayPagamento = new GatewayPagamentoMock();
   const eventosPublicador = new EventosPublicadorRabbit({
     exchange: config.rabbitmq.exchange,
@@ -43,7 +43,7 @@ async function criarApp() {
   });
 
   const cobrarPedido = new CobrarPedido({
-    cobrancaRepositorio,
+    unidadeDeTrabalho,
     gatewayPagamento,
     eventosPublicador,
   });

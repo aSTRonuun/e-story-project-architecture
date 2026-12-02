@@ -1,0 +1,170 @@
+CANCELAMENTO POR PAGAMENTO RECUSADO
+Branch: feature/backEnd-rafael. Revisão da regra aprovada em 01/12/2026.
+
+1. COMPORTAMENTO IMPLEMENTADO
+
+Pedido nasce Aguardando pagamento. O resultado definitivo continua sendo
+aplicado somente por evento, conforme ADR-0005:
+- PagamentoAprovado: pedido Pago, saldo e reservado reduzidos no Estoque.
+- PagamentoRecusado: pedido Cancelado, reserva liberada sem reduzir o saldo.
+- Uma nova cobrança para uma cobrança já recusada retorna HTTP 409, mesmo
+  quando a requisição repete exatamente os parâmetros. Não gera nova
+  autorização nem um novo evento. É necessário criar outro pedido.
+- O novo pedido passa por disponibilidade, reserva e cobrança normalmente.
+- Falhas de comunicação, gateway ou persistência não viram recusa definitiva.
+  A falha de publicação continua sendo recuperável pela outbox de Pagamento.
+
+A resposta inicial do checkout permanece Aguardando pagamento, com
+pagamentoSolicitado aprovado/recusado. A consulta posterior retorna o estado
+final aplicado pelo evento, inclusive Cancelado. Não houve mudança nos nomes
+de endpoints, routing keys ou campos JSON dos eventos.
+
+2. DECISÕES TÉCNICAS E LIMITES
+
+Cancelado já existia no domínio, nos DTOs, no schema MySQL e na validação da
+Notificação. O aviso existente passa a receber status Cancelado e motivo
+pagamento recusado; sua mensagem contém os dois valores.
+
+Pedidos agora conclui o pagamento por uma operação de porta atômica:
+atualizarStatusSePendente(id, statusFinal). O adaptador MySQL executa UPDATE
+condicional por id e status Aguardando pagamento. Apenas affectedRows=1
+permite publicar a mudança. Isso substitui a deduplicação em Set por uma
+proteção persistente da transição, válida entre processos e reinicializações.
+Pago e Cancelado são terminais: duplicatas e resultados contraditórios não
+sobrescrevem o primeiro resultado concluído nem publicam novo aviso.
+
+O domínio também impede cancelar um pedido já pago/cancelado. O tipo
+StatusConclusaoPagamento aceita somente Pago e Cancelado na nova porta.
+Caso de uso depende da interface; MySQL permanece no adaptador, preservando
+Hexagonal e DIP. Eventos desconhecidos são rejeitados, sem tratá-los como recusa.
+
+O bloqueio de nova tentativa é baseado no dado próprio de Pagamento:
+cobrança recusada com evento persistido na mesma transação já é um resultado
+definitivo. Não há leitura das tabelas de Pedidos pelo Pagamento nem nova
+chamada síncrona entre serviços. A linha provisória recusada, criada antes
+da autorização, não é confundida com resultado definitivo.
+
+Não foi necessária migração de schema. Não há atualização automática dos
+pedidos históricos: os dados persistidos são preservados. Reentregar uma
+recusa antiga para pedido ainda pendente aplica a regra vigente. Estados
+terminais existentes não são reclassificados.
+
+Não foram corrigidos os demais problemas da auditoria. Em especial:
+- A janela entre atualizar Pedidos e publicar seu evento continua existindo;
+  a nova transição atômica NÃO é uma outbox de Pedidos. Falhas nessa janela
+  podem continuar causando falta de notificação, como registrado na auditoria.
+- A remoção de pedidos em falhas técnicas de transporte e as limitações de
+  compensação/reconexão/tratamento de status HTTP permanecem inalteradas.
+- Bloquear a nova cobrança independe do tempo de consumo do evento: o dado
+  definitivo recusado já impede reautorizar enquanto o cancelamento se propaga.
+
+3. ARQUIVOS MODIFICADOS
+
+Backend:
+- src/pedidos/domain/pedido.ts: tipo de conclusão e guarda do cancelamento.
+- src/pedidos/application/ports/index.ts: porta de transição condicional.
+- src/pedidos/adapters/out/pedido-repositorio-mysql.ts: UPDATE condicional
+  para efetivar uma única conclusão a partir de Aguardando pagamento.
+- src/pedidos/application/usecases/processar-resultado-pagamento.ts:
+  recusa cancela; apenas a transição vencedora publica; estados terminais
+  ignoram eventos repetidos/contraditórios; valida tipo de evento.
+- src/pagamento/adapters/out/cobranca-repositorio-mysql.ts: bloqueia nova
+  cobrança após resultado recusado, preservando a transação e a outbox.
+
+Testes:
+- tests/unidade.cjs: cancelamento, domínio, concorrência, reinício lógico,
+  erros técnicos, estados terminais e conteúdo da notificação.
+- tests/migracao.cjs: atualiza expectativas e substitutos para a nova porta;
+  mantém as verificações de arquitetura e comportamento de Gateway/Pedidos.
+- tests/tipos/contratos.ts: conclusões finais aceitas e pendência rejeitada.
+- tests/integracao.cjs: atualiza recusa para Cancelado e acrescenta os
+  cenários de nova cobrança, nova compra, duplicatas e concorrência real MySQL.
+
+Documentação:
+- README.md: RF06, demonstração de recusa, regra atual e impacto no frontend.
+- docs/adr/0004-reserva-de-estoque.md: revisão aprovada da decisão.
+- docs/adr/0005-retorno-do-gateway.md: diferencia recusa de erro técnico.
+- tests/README.md: documenta a nova cobertura e seus limites.
+- RELATORIO-CANCELAMENTO.txt: este relatório.
+
+Nenhum arquivo de frontend, Estoque, Notificação, SQL, Dockerfile, Compose,
+lockfile ou configuração TypeScript foi alterado. FinalizarCompra não foi
+modificado. Os relatórios anteriores permanecem como registros históricos.
+
+4. TESTES EXECUTADOS
+
+npm test:
+- Compilação TypeScript dos cinco serviços: aprovada.
+- Contratos de tipos, incluindo rejeição de estado não terminal: aprovados.
+- 38 testes unitários + 15 de migração/arquitetura: 53 aprovados, zero falhas.
+
+Docker isolado com o código desta implementação, MySQL e RabbitMQ reais:
+- Build/inicialização dos cinco serviços: aprovados.
+- 26 cenários de integração: aprovados, zero falhas. O runner também conta
+  o teste pai e informa 27 testes aprovados.
+
+Cenários verificados:
+1. Aprovação: pedido Pago, reserva baixada e uma notificação.
+2. Recusa: pedido Cancelado, reserva liberada, saldo total preservado e aviso
+   contendo Cancelado e pagamento recusado.
+3. Nova tentativa no mesmo pedido: HTTP 409 tanto repetindo a recusa quanto
+   tentando aprovação; apenas uma cobrança e uma linha de outbox persistidas.
+4. Nova compra após cancelamento: novo id e nova reserva, pagamento aprovado.
+5. Nova compra sem saldo: HTTP 409 antes da cobrança; contagem de cobranças
+   inalterada e nenhum pedido mantido para a tentativa sem estoque.
+6. Eventos repetidos/contraditórios: não reabrem cancelados nem cancelam pagos;
+   nenhuma baixa/liberação/notificação adicional.
+7. Processamento concorrente com repositório MySQL e instâncias distintas:
+   somente uma conclusão persistida e uma chamada ao publicador substituto.
+8. Falha técnica do gateway: rollback de cobrança/outbox, pedido de teste
+   permanece Aguardando pagamento, sem evento de recusa nem aviso de cancelamento.
+9. Casos existentes: concorrência pela última unidade, rollback multitem,
+   publicação/outbox, idempotência de notificações e consultas pelo Gateway.
+
+Conferência direta no MySQL do ambiente de teste:
+- Pedido 1: Pago / reserva baixada / cobrança aprovada / 1 notificação.
+- Pedido 2: Cancelado / reserva liberada / cobrança recusada / 1 notificação.
+- Pedido 3 (cancelamento-386936916): Cancelado, reserva liberada e 1 aviso.
+- Pedido 4 (nova compra do mesmo cliente): Pago, reserva baixada e 1 aviso.
+- Produto 386937916: saldo inicial 1; após recusa continuou 1; após a nova
+  compra aprovada ficou 0, com reservado 0. Outra compra foi rejeitada.
+- Pedido 7 (falha técnica): Aguardando pagamento, sem cobrança/outbox/notificação.
+- Nenhum saldo negativo ou reservado acima do saldo.
+Logs de Notificação confirmaram o envio mockado dos avisos de cancelamento.
+
+Evidências temporárias locais:
+  /tmp/testes-cancelamento-final.txt
+  /tmp/testes-cancelamento-integracao.txt
+  /tmp/cancelamento-mysql.txt
+  /tmp/cancelamento-servicos.log
+
+Comandos regulares para revisão:
+  npm test
+  docker compose up -d --build
+  docker compose run --rm --no-deps -v "$PWD:/projeto:ro" pagamento node /projeto/tests/integracao.cjs
+
+Os testes desta execução usaram contêineres/rede/volume exclusivos com prefixo
+cancelamento20261201. A aplicação original e seu volume não foram alterados.
+Os contêineres temporários foram parados ao final, sem apagar volumes ou dados.
+
+5. IMPACTOS NO FRONTEND E OUTROS SERVIÇOS
+
+O frontend real aceita status como string e o renderiza diretamente em
+frontend/src/App.tsx:749; também exibe a mensagem recebida na notificação.
+Por isso consegue mostrar Cancelado sem mudança de contrato.
+
+A equipe do frontend deve alinhar o modo de apresentação, que ainda simula
+Aguardando pagamento mesmo na recusa (App.tsx:408), e acrescentar cobertura
+específica para Cancelado. O polling atual encerra ao receber a primeira
+notificação (App.tsx:299); deve-se avaliar a corrida já existente em que a
+consulta do status ainda retorna pendência e o aviso chega no mesmo ciclo.
+Nenhuma dessas alterações foi implementada no frontend.
+
+Notificação já aceita Cancelado e conserva sua chave de idempotência.
+Estoque conserva integralmente a reserva, baixa e liberação por evento.
+Pagamento muda somente o tratamento de uma nova requisição após uma recusa
+persistida: antes retornava a recusa gravada; agora retorna HTTP 409.
+A primeira resposta de recusa continua HTTP 201/status recusado.
+
+Não houve commit, push, merge, troca de branch nem remoção de volume.
+Implementação pronta para revisão do usuário.
