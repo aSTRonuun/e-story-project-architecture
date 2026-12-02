@@ -36,10 +36,24 @@ function stubFetch(
   return calls;
 }
 
-describe('loja miolo', () => {
+describe('loja Vértice', () => {
   it('filtra a vitrine por categoria e texto de busca', async () => {
     const user = userEvent.setup();
     render(<App />);
+
+    const productImages = [
+      ['Teclado mecânico gamer', '/img/teclado.webp'],
+      ['Mouse gamer com fio', '/img/mouse.webp'],
+      ['Monitor gamer widescreen', '/img/Monitor-PNG-Background-Image.png'],
+      ['Headset gamer over-ear', '/img/headset.avif'],
+      ['Webcam de alta definição', '/img/webcan.png'],
+    ] as const;
+    for (const [alt, src] of productImages) {
+      assert.equal(
+        screen.getByRole('img', { name: alt }).getAttribute('src'),
+        src
+      );
+    }
 
     await user.click(screen.getByRole('button', { name: 'Som' }));
     assert.equal(screen.getAllByRole('article').length, 1);
@@ -213,6 +227,9 @@ describe('loja miolo', () => {
     assert.ok(await screen.findByRole('heading', { name: 'Pedido recebido!' }));
     assert.ok(screen.getByText('#323'));
     assert.ok(screen.getByText('recusado'));
+    assert.ok(
+      screen.getByText(/mantém este pedido aguardando pagamento e libera a reserva de estoque/)
+    );
     assert.equal(screen.queryByRole('alertdialog'), null);
   });
 
@@ -228,7 +245,46 @@ describe('loja miolo', () => {
         total: 99.95,
         pagamentoSolicitado: 'aprovado',
       }),
-      jsonResponse({ status: 'Pago' }),
+      jsonResponse({
+        pedidoId: 324,
+        clienteId: 'alex',
+        status: 'Pago',
+        total: 99.95,
+        atualizadoEm: '2026-11-22T20:00:00.000Z',
+        itens: [
+          {
+            produtoId: 1,
+            nome: 'Teclado',
+            precoUnitario: 99.95,
+            quantidade: 1,
+          },
+        ],
+      }),
+      jsonResponse({
+        notificacoes: [
+          {
+            id: 8,
+            pedidoId: 324,
+            canal: 'email',
+            mensagem: 'Seu pedido 324 mudou para "Pago"',
+            enviadoEm: '2026-11-22T20:00:00.000Z',
+          },
+        ],
+      }),
+      jsonResponse({
+        pedidoId: 324,
+        clienteId: 'alex',
+        status: 'Pago',
+        total: 99.95,
+        itens: [
+          {
+            produtoId: 1,
+            nome: 'Teclado',
+            precoUnitario: 99.95,
+            quantidade: 1,
+          },
+        ],
+      }),
       jsonResponse({
         notificacoes: [
           {
@@ -261,6 +317,24 @@ describe('loja miolo', () => {
     assert.match(String(calls[1].input), /\/api\/pedidos\/324\?clienteId=alex/);
     assert.match(
       String(calls[2].input),
+      /\/api\/notificacoes\?pedidoId=324&clienteId=alex/
+    );
+
+    await user.click(screen.getByRole('button', { name: 'ver detalhes do pedido' }));
+    const details = screen.getByRole('dialog');
+    assert.ok(within(details).getByText('Seu pedido, sem perder o sinal.'));
+    assert.ok(within(details).getByText(/Teclado/));
+    assert.ok(within(details).getByText('Pago'));
+    assert.ok(within(details).getByText('Seu pedido 324 mudou para "Pago"'));
+
+    await user.click(within(details).getByRole('button', { name: 'atualizar agora' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    assert.equal(calls.length, 5);
+    assert.match(String(calls[3].input), /\/api\/pedidos\/324\?clienteId=alex/);
+    assert.match(
+      String(calls[4].input),
       /\/api\/notificacoes\?pedidoId=324&clienteId=alex/
     );
     }

@@ -32,6 +32,17 @@ type TrackedOrder = {
 
 type OrderStatusResponse = {
   status: string;
+  pedidoId?: number;
+  clienteId?: string;
+  total?: number;
+  criadoEm?: string;
+  atualizadoEm?: string;
+  itens?: {
+    produtoId: number;
+    nome: string;
+    precoUnitario: number;
+    quantidade: number;
+  }[];
 };
 
 type OrderNotification = {
@@ -119,84 +130,158 @@ const money = (value: number) =>
   );
 
 function ProductArt({ id }: { id: number }) {
-  if (id === 1) {
-    return (
-      <svg viewBox="0 0 220 150" role="img" aria-label="Ilustração de teclado">
-        <g transform="rotate(-7 110 75)">
-          <rect x="34" y="34" width="152" height="82" rx="14" fill="#454b68" />
-          <rect x="42" y="42" width="136" height="66" rx="9" fill="#faf8f3" />
-          {[0, 1, 2, 3].map((row) =>
-            [0, 1, 2, 3, 4, 5, 6, 7].map((col) => (
-              <rect
-                key={`${row}-${col}`}
-                x={49 + col * 15.5}
-                y={49 + row * 13}
-                width="11"
-                height="8"
-                rx="2.5"
-                fill={row === 0 && col === 2 ? '#f49a79' : '#dad9d1'}
-              />
+  const productsImages: Record<number, { src: string; alt: string }> = {
+    1: { src: '/img/teclado.webp', alt: 'Teclado mecânico gamer' },
+    2: { src: '/img/mouse.webp', alt: 'Mouse gamer com fio' },
+    3: {
+      src: '/img/Monitor-PNG-Background-Image.png',
+      alt: 'Monitor gamer widescreen',
+    },
+    4: { src: '/img/headset.avif', alt: 'Headset gamer over-ear' },
+    5: { src: '/img/webcan.png', alt: 'Webcam de alta definição' },
+  };
+  const productImage = productsImages[id];
+
+  if (!productImage) return <ProductIllustrationFallback id={id} />;
+
+  return <img src={productImage.src} alt={productImage.alt} loading="lazy" />;
+}
+
+function ProductIllustrationFallback({ id }: { id: number }) {
+  const gradientId = `product-${id}`;
+  const labels: Record<number, string> = {
+    1: 'Teclado mecânico compacto',
+    2: 'Mouse sem fio ergonômico',
+    3: 'Monitor widescreen',
+    4: 'Headset over-ear',
+    5: 'Webcam de alta definição',
+  };
+
+  return (
+    <svg
+      viewBox="0 0 240 180"
+      role="img"
+      aria-label={labels[id] || 'Produto da loja'}
+    >
+      <defs>
+        <linearGradient id={`${gradientId}-body`} x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stopColor="#f8f8fc" />
+          <stop offset=".48" stopColor="#c9cad5" />
+          <stop offset="1" stopColor="#74778b" />
+        </linearGradient>
+        <linearGradient id={`${gradientId}-edge`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#44485c" />
+          <stop offset="1" stopColor="#171925" />
+        </linearGradient>
+        <linearGradient id={`${gradientId}-screen`} x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stopColor="#9ce8ff" />
+          <stop offset=".45" stopColor="#7165dc" />
+          <stop offset="1" stopColor="#202743" />
+        </linearGradient>
+        <radialGradient id={`${gradientId}-lens`}>
+          <stop offset="0" stopColor="#87f4ff" />
+          <stop offset=".24" stopColor="#293c70" />
+          <stop offset=".58" stopColor="#111521" />
+          <stop offset=".8" stopColor="#59627c" />
+          <stop offset="1" stopColor="#171925" />
+        </radialGradient>
+      </defs>
+
+      <ellipse cx="120" cy="150" rx="77" ry="10" fill="#090a12" opacity=".34" />
+
+      {id === 1 && (
+        <g transform="rotate(-8 120 90)">
+          <path
+            d="m37 59 147-10 18 58-148 15-19-63Z"
+            fill={`url(#${gradientId}-edge)`}
+          />
+          <path
+            d="m42 54 141-10 16 52-143 13-14-55Z"
+            fill={`url(#${gradientId}-body)`}
+          />
+          <path d="m50 61 126-9 2 8-126 10-2-9Z" fill="#282b3a" />
+          {[0, 1, 2].map((row) =>
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (
+              <g key={`${row}-${key}`}>
+                <path
+                  d={`M${52 + key * 12.2 + row * 2} ${64 + row * 12}l9-.7 2 8-9 .8-2-8Z`}
+                  fill="#3a3d50"
+                  opacity=".82"
+                />
+                <path
+                  d={`M${52 + key * 12.2 + row * 2} ${63 + row * 12}l9-.7 1.4 6.4-9 .8-1.4-6.5Z`}
+                  fill={row === 2 && key === 4 ? '#ff4d92' : '#f0eff5'}
+                />
+              </g>
             ))
           )}
-          <rect x="76" y="102" width="68" height="3" rx="1.5" fill="#c6c5bd" />
+          <path d="m82 105 53-4 2 6-53 5-2-7Z" fill="#e8e7ef" />
+          <path d="m53 56 119-8" stroke="#fff" strokeWidth="2" opacity=".72" />
         </g>
-        <circle cx="181" cy="27" r="8" fill="#f3a185" />
-      </svg>
-    );
-  }
-  if (id === 2) {
-    return (
-      <svg viewBox="0 0 220 150" role="img" aria-label="Ilustração de mouse">
-        <ellipse cx="112" cy="118" rx="45" ry="8" fill="#e1cfc3" />
-        <path
-          d="M111 25c-24 0-40 18-40 45v13c0 25 16 39 40 39s40-14 40-39V70c0-27-16-45-40-45Z"
-          fill="#fffaf4"
-          stroke="#625968"
-          strokeWidth="3"
-        />
-        <path d="M111 27v33m0 0c-15 0-29 5-39 14" fill="none" stroke="#625968" strokeWidth="3" />
-        <path d="M111 61c15 0 29 5 39 14" fill="none" stroke="#625968" strokeWidth="2" opacity=".35" />
-        <rect x="107" y="40" width="8" height="13" rx="4" fill="#ed967a" />
-        <circle cx="47" cy="46" r="6" fill="#efaa8d" />
-        <path d="m171 49 7 11 13-1-8 9 2 12-11-6-11 6 3-12-9-9 13 1Z" fill="#8489a7" />
-      </svg>
-    );
-  }
-  if (id === 3) {
-    return (
-      <svg viewBox="0 0 220 150" role="img" aria-label="Ilustração de monitor">
-        <rect x="40" y="27" width="140" height="82" rx="10" fill="#42485f" />
-        <rect x="47" y="34" width="126" height="68" rx="5" fill="#dce8df" />
-        <circle cx="144" cy="56" r="18" fill="#f5c77e" />
-        <path d="M49 85c21-24 35-20 52-5s31 13 72-20v42H49Z" fill="#829a83" />
-        <path d="M99 109h22v12H99z" fill="#555b70" />
-        <path d="M83 123h54v5H83z" rx="2" fill="#555b70" />
-        <path d="M56 42h24" stroke="white" strokeWidth="3" strokeLinecap="round" opacity=".8" />
-      </svg>
-    );
-  }
-  if (id === 4) {
-    return (
-      <svg viewBox="0 0 220 150" role="img" aria-label="Ilustração de headset">
-        <path d="M55 86V70a55 55 0 0 1 110 0v16" fill="none" stroke="#42485f" strokeWidth="15" strokeLinecap="round" />
-        <rect x="44" y="74" width="34" height="48" rx="15" fill="#f7f3eb" stroke="#42485f" strokeWidth="4" />
-        <rect x="142" y="74" width="34" height="48" rx="15" fill="#f7f3eb" stroke="#42485f" strokeWidth="4" />
-        <path d="M160 112c-4 14-17 20-31 16" fill="none" stroke="#ed967a" strokeWidth="4" strokeLinecap="round" />
-        <circle cx="122" cy="128" r="5" fill="#ed967a" />
-        <path d="m40 39 5 8 9 1-7 6 2 9-9-4-7 4 1-9-6-6 9-1Z" fill="#f0be74" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 220 150" role="img" aria-label="Ilustração de webcam">
-      <rect x="62" y="43" width="96" height="60" rx="24" fill="#454b68" />
-      <rect x="70" y="50" width="80" height="46" rx="19" fill="#f7f3eb" />
-      <circle cx="110" cy="73" r="17" fill="#a9c2b0" />
-      <circle cx="110" cy="73" r="10" fill="#41465b" />
-      <circle cx="113" cy="70" r="3" fill="#fff" opacity=".8" />
-      <path d="M97 103v13l-12 8h50l-12-8v-13" fill="#626982" />
-      <path d="M76 41c3-16 13-25 34-25" fill="none" stroke="#ed967a" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="54" cy="104" r="5" fill="#f0be74" />
+      )}
+
+      {id === 2 && (
+        <g transform="rotate(-12 120 90)">
+          <path d="M118 36c-30 0-49 23-49 54v17c0 25 19 40 49 40s49-15 49-40V90c0-31-19-54-49-54Z" fill="#10121c" opacity=".42" transform="translate(0 5)" />
+          <path d="M118 32c-29 0-47 22-47 52v19c0 25 18 40 47 40s47-15 47-40V84c0-30-18-52-47-52Z" fill={`url(#${gradientId}-body)`} stroke="#f8f8ff" strokeWidth="2" />
+          <path d="M118 34v54m0 0c-18 0-34 7-46 19m46-19c18 0 34 7 46 19" fill="none" stroke="#777b8c" strokeWidth="2" />
+          <path d="M118 39v43" stroke="#fff" strokeWidth="1.4" opacity=".65" />
+          <rect x="114" y="49" width="8" height="20" rx="4" fill="#55596e" />
+          <rect x="116" y="51" width="4" height="15" rx="2" fill="#a9efff" />
+          <path d="M84 105c9 13 20 18 34 18s25-5 34-18" fill="none" stroke="#fff" strokeWidth="1" opacity=".5" />
+          <circle cx="118" cy="133" r="2" fill="#ff4d92" />
+        </g>
+      )}
+
+      {id === 3 && (
+        <g>
+          <path d="M42 35c0-6 5-11 11-11h134c6 0 11 5 11 11v83H42V35Z" fill="#090a12" opacity=".5" transform="translate(0 5)" />
+          <path d="M39 31c0-6 5-11 11-11h140c6 0 11 5 11 11v82H39V31Z" fill={`url(#${gradientId}-edge)`} />
+          <rect x="45" y="27" width="150" height="70" rx="3" fill={`url(#${gradientId}-screen)`} />
+          <circle cx="160" cy="45" r="12" fill="#f6c6ff" opacity=".9" />
+          <path d="M45 77c22-25 42-11 58 2s35 12 92-26v44H45V77Z" fill="#212943" opacity=".85" />
+          <path d="M45 87c29-16 42 3 65 7s50-9 85-29v32H45V87Z" fill="#3f86a7" opacity=".9" />
+          <path d="M104 113h32v21h-32z" fill="#a6a8b7" />
+          <path d="M95 133h50l12 8H83l12-8Z" fill="#d3d4de" />
+          <path d="M52 32h52" stroke="#fff" strokeWidth="2" opacity=".42" />
+          <circle cx="120" cy="104" r="1.5" fill="#9699aa" />
+        </g>
+      )}
+
+      {id === 4 && (
+        <g>
+          <path d="M61 94V77a59 59 0 0 1 118 0v17" fill="none" stroke="#11131e" strokeWidth="23" strokeLinecap="round" />
+          <path d="M62 88V76a58 58 0 0 1 116 0v12" fill="none" stroke={`url(#${gradientId}-edge)`} strokeWidth="18" strokeLinecap="round" />
+          <path d="M75 77a45 45 0 0 1 90 0" fill="none" stroke="#85899c" strokeWidth="3" opacity=".85" />
+          <rect x="44" y="76" width="41" height="66" rx="17" fill={`url(#${gradientId}-edge)`} />
+          <rect x="48" y="81" width="32" height="54" rx="13" fill={`url(#${gradientId}-body)`} />
+          <rect x="53" y="86" width="23" height="44" rx="10" fill="#292c3c" />
+          <rect x="155" y="76" width="41" height="66" rx="17" fill={`url(#${gradientId}-edge)`} />
+          <rect x="159" y="81" width="32" height="54" rx="13" fill={`url(#${gradientId}-body)`} />
+          <rect x="164" y="86" width="23" height="44" rx="10" fill="#292c3c" />
+          <path d="M178 125c0 13-9 21-23 21" fill="none" stroke="#aeb0bf" strokeWidth="3" />
+          <circle cx="151" cy="146" r="3" fill="#ff4d92" />
+          <path d="M57 92v29m112-29v29" stroke="#fff" strokeWidth="1.5" opacity=".32" />
+        </g>
+      )}
+
+      {id === 5 && (
+        <g>
+          <path d="m76 95 88-4 19 21-12 13H68l-10-13 18-17Z" fill="#11131e" opacity=".52" />
+          <rect x="59" y="52" width="122" height="58" rx="24" fill={`url(#${gradientId}-edge)`} />
+          <rect x="65" y="48" width="110" height="52" rx="21" fill={`url(#${gradientId}-body)`} />
+          <path d="M77 57c5-7 12-10 21-10" fill="none" stroke="#fff" strokeWidth="2" opacity=".75" />
+          <circle cx="120" cy="74" r="24" fill="#313548" />
+          <circle cx="120" cy="74" r="20" fill={`url(#${gradientId}-lens)`} />
+          <circle cx="120" cy="74" r="11" fill="#121726" stroke="#9ba5bd" strokeWidth="1.5" />
+          <circle cx="120" cy="74" r="5" fill="#364b7a" />
+          <circle cx="116" cy="69" r="3" fill="#b9f4ff" opacity=".9" />
+          <circle cx="163" cy="74" r="3" fill="#ff4d92" />
+          <path d="m101 100-8 30h54l-8-30" fill="#c7c9d4" />
+          <path d="m93 130-16 10c-3 2-1 6 3 6h80c4 0 6-4 3-6l-16-10" fill={`url(#${gradientId}-edge)`} />
+          <path d="M82 137h76" stroke="#f1f0f7" strokeWidth="1.5" opacity=".45" />
+        </g>
+      )}
     </svg>
   );
 }
@@ -244,7 +329,13 @@ function App() {
   const [checkoutError, setCheckoutError] = useState('');
   const [trackedOrder, setTrackedOrder] = useState<TrackedOrder | null>(null);
   const [trackedOrderStatus, setTrackedOrderStatus] = useState('');
+  const [orderDetails, setOrderDetails] = useState<OrderStatusResponse | null>(
+    null
+  );
+  const [trackingActive, setTrackingActive] = useState(false);
+  const [trackingRun, setTrackingRun] = useState(0);
   const [trackingMessage, setTrackingMessage] = useState('');
+  const [orderDetailsVisible, setOrderDetailsVisible] = useState(false);
   const [orderNotification, setOrderNotification] =
     useState<OrderNotification | null>(null);
   const [notificationVisible, setNotificationVisible] = useState(false);
@@ -259,7 +350,7 @@ function App() {
   }, [checkoutError]);
 
   useEffect(() => {
-    if (!trackedOrder) return;
+    if (!trackedOrder || !trackingActive) return;
     let stopped = false;
     let timer: number;
     let attempts = 0;
@@ -280,6 +371,7 @@ function App() {
         if (orderResponse.ok) {
           const order = (await orderResponse.json()) as OrderStatusResponse;
           setTrackedOrderStatus(order.status);
+          setOrderDetails(order);
         } else {
           requestFailed = true;
         }
@@ -299,8 +391,8 @@ function App() {
           if (notification) {
             setOrderNotification(notification);
             setNotificationVisible(true);
-            setTrackingMessage('');
-            setTrackedOrder(null);
+            setTrackingMessage('Pedido e notificação atualizados pelo Gateway.');
+            setTrackingActive(false);
             return;
           }
         } else {
@@ -317,7 +409,7 @@ function App() {
             ? 'Não conseguimos consultar a atualização agora. Você ainda pode acompanhar este pedido mais tarde.'
             : 'O pedido foi criado, mas a notificação ainda não chegou. A confirmação pode levar alguns instantes.'
         );
-        setTrackedOrder(null);
+        setTrackingActive(false);
         return;
       }
 
@@ -329,7 +421,16 @@ function App() {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [trackedOrder]);
+  }, [trackedOrder, trackingActive, trackingRun]);
+
+  useEffect(() => {
+    if (!orderDetailsVisible) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOrderDetailsVisible(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [orderDetailsVisible]);
 
   const visibleProducts = useMemo(() => {
     const term = query.trim().toLocaleLowerCase('pt-BR');
@@ -391,6 +492,11 @@ function App() {
     setIsCheckingOut(true);
     setCheckoutError('');
     setCheckoutResult(null);
+    setTrackedOrder(null);
+    setTrackingActive(false);
+    setOrderDetails(null);
+    setOrderNotification(null);
+    setTrackingMessage('');
     const clienteId =
       customerName.trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, '-') ||
       'cliente-demo';
@@ -424,6 +530,7 @@ function App() {
           setTrackedOrder({ pedidoId: body.pedidoId, clienteId });
           setTrackedOrderStatus(body.status || 'Aguardando pagamento');
           setTrackingMessage('Acompanhando atualizações do pedido…');
+          setTrackingActive(true);
         }
       }
       setCart([]);
@@ -441,22 +548,29 @@ function App() {
     }
   }
 
+  function refreshTrackedOrder() {
+    if (!trackedOrder || trackingActive) return;
+    setTrackingMessage('Consultando o pedido e suas notificações…');
+    setTrackingActive(true);
+    setTrackingRun((current) => current + 1);
+  }
+
   return (
     <div className="app-shell">
       <div className="announcement">
         <Icon name="spark" size={15} />
-        <span>Pequenos objetos. Grandes ideias.</span>
+        <span>Seu espaço. Suas regras. Seu próximo nível.</span>
         <span className="announcement-separator">✳</span>
         <span className="announcement-note">uma loja de demonstração</span>
       </div>
 
       <header className="site-header">
-        <a className="wordmark" href="#inicio" aria-label="miolo, início">
-          E-Story<span>.</span>
+        <a className="wordmark" href="#inicio" aria-label="Vértice, início">
+          VÉRTICE<span>_</span>
         </a>
         <nav className="main-nav" aria-label="Navegação principal">
-          <a href="#colecao">A coleção</a>
-          <a href="#sobre">Nossa ideia</a>
+          <a href="#colecao">Gear</a>
+          <a href="#sobre">Manifesto</a>
         </nav>
         <a className="header-cart" href="#sacola" aria-label={`Sacola com ${itemCount} itens`}>
           <Icon name="bag" size={19} />
@@ -468,23 +582,23 @@ function App() {
       <main>
         <section className="hero" id="inicio">
           <div className="hero-copy">
-            <p className="eyebrow"><span className="eyebrow-dot" /> objetos para o seu espaço</p>
-            <h1>Seu espaço,<br />do seu <em>jeito.</em></h1>
+            <p className="eyebrow"><span className="eyebrow-dot" /> equipamento para quem faz acontecer</p>
+            <h1>Não siga<br />o <em>setup.</em><br />Crie o seu.</h1>
             <p className="hero-description">
-              Uma seleção pequena, pensada para acompanhar as ideias que moram
-              na sua mesa.
+              Periféricos para transformar foco em performance. Sem ruído.
+              Sem pedir licença.
             </p>
             <a className="text-link" href="#colecao">
-              vem ver de perto <Icon name="arrow" size={17} />
+              montar meu setup <Icon name="arrow" size={17} />
             </a>
             <div className="hero-note">
               <span className="note-star">✳</span>
-              <span>feito para quem gosta<br />de um bom detalhe</span>
+              <span>jogue alto<br />em cada detalhe</span>
             </div>
           </div>
           <div className="hero-art" aria-label="Ilustração de uma mesa de trabalho">
             <div className="sun-shape" />
-            <span className="hero-art-label">um lugar<br />pra criar</span>
+            <span className="hero-art-label">modo<br />performance</span>
             <div className="hero-monitor">
               <div className="monitor-screen">
                 <div className="screen-sun" />
@@ -499,22 +613,22 @@ function App() {
             <div className="hero-cup"><div /></div>
             <div className="hero-plant"><i /><i /><i /><b /></div>
             <div className="hero-desk" />
-            <div className="hero-postit">respira<br />e vai :)</div>
+            <div className="hero-postit">NO<br />LIMITS</div>
           </div>
         </section>
 
         <section className="benefit-strip" aria-label="Sobre a coleção">
-          <span>✳ seleção sem pressa</span><i />
-          <span>✳ ideias que cabem na mesa</span><i />
-          <span>✳ feito para o dia a dia</span>
+          <span>✳ zero distração</span><i />
+          <span>✳ performance no comando</span><i />
+          <span>✳ jogue no seu nível</span>
         </section>
 
         <section className="shop-layout" id="colecao">
           <div className="catalog">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">01 — escolha com calma</p>
-                <h2>Peças que fazem <em>sentido.</em></h2>
+                <p className="eyebrow">01 — seu arsenal começa aqui</p>
+                <h2>Gear para <em>ir além.</em></h2>
               </div>
               <span className="product-total">05 objetos <span>↘</span></span>
             </div>
@@ -592,7 +706,7 @@ function App() {
           <aside className="cart-panel" id="sacola">
             <div className="cart-heading">
               <div>
-                <p className="eyebrow">02 — seu cantinho</p>
+                <p className="eyebrow">02 — seu loadout</p>
                 <h2>A sacola <span>({itemCount})</span></h2>
               </div>
               <span className="cart-flower">✳</span>
@@ -748,6 +862,12 @@ function App() {
                   <span>Estado do pedido</span>
                   <strong>{trackedOrderStatus || checkoutResult.status || 'Aguardando pagamento'}</strong>
                 </div>
+                {checkoutResult.pagamentoSolicitado === 'recusado' && (
+                  <p className="payment-declined-note">
+                    O backend mantém este pedido aguardando pagamento e libera a
+                    reserva de estoque. A recusa não é uma falha de conexão.
+                  </p>
+                )}
                 {checkoutResult.total !== undefined && (
                   <div className="result-row">
                     <span>Total</span><strong>{money(checkoutResult.total)}</strong>
@@ -761,6 +881,25 @@ function App() {
                         ? 'O pedido e sua notificação foram atualizados pelo Gateway.'
                         : 'O Gateway responde agora; estamos consultando o status e as notificações do pedido.')}
                 </p>
+                {!demoMode && trackedOrder && (
+                  <div className="order-actions">
+                    <button
+                      className="order-details-button"
+                      onClick={() => setOrderDetailsVisible(true)}
+                      type="button"
+                    >
+                      ver detalhes do pedido
+                    </button>
+                    <button
+                      className="order-refresh-button"
+                      disabled={trackingActive}
+                      onClick={refreshTrackedOrder}
+                      type="button"
+                    >
+                      {trackingActive ? 'consultando…' : 'atualizar status'}
+                    </button>
+                  </div>
+                )}
                 <button
                   className="new-order"
                   onClick={() => {
@@ -777,9 +916,9 @@ function App() {
         </section>
 
         <section className="story-band" id="sobre">
-          <span className="story-mark">m.</span>
-          <p>Menos excesso.<br /><em>Mais presença.</em></p>
-          <span className="story-caption">Uma coleção pequena para deixar<br />o cotidiano um pouco mais bonito.</span>
+          <span className="story-mark">V.</span>
+          <p>Jogue sério.<br /><em>Seja você.</em></p>
+          <span className="story-caption">Não existe setup perfeito.<br />Existe o seu próximo movimento.</span>
           <span className="story-flower">✳</span>
         </section>
       </main>
@@ -862,9 +1001,106 @@ function App() {
         </aside>
       )}
 
+      {orderDetailsVisible && trackedOrder && (
+        <div
+          className="order-details-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget)
+              setOrderDetailsVisible(false);
+          }}
+        >
+          <section
+            aria-describedby="order-details-description"
+            aria-labelledby="order-details-title"
+            aria-modal="true"
+            className="order-details-dialog"
+            role="dialog"
+          >
+            <button
+              aria-label="Fechar detalhes do pedido"
+              className="order-details-close"
+              onClick={() => setOrderDetailsVisible(false)}
+              type="button"
+            >
+              <Icon name="close" size={18} />
+            </button>
+            <p className="eyebrow">rastreio Vértice · #{trackedOrder.pedidoId}</p>
+            <h2 id="order-details-title">Seu pedido, sem perder o sinal.</h2>
+            <p id="order-details-description" className="order-details-intro">
+              Estas informações vêm do Gateway e são atualizadas pelo serviço de
+              Pedidos.
+            </p>
+            <div className="order-details-status">
+              <span>Estado atual</span>
+              <strong>{trackedOrderStatus || 'Consultando pedido…'}</strong>
+            </div>
+            {orderDetails?.itens?.length ? (
+              <div className="order-details-items">
+                <h3>Itens do pedido</h3>
+                {orderDetails.itens.map((item) => (
+                  <div className="order-details-line" key={item.produtoId}>
+                    <span>
+                      {item.quantidade} × {item.nome}
+                    </span>
+                    <strong>
+                      {money(item.precoUnitario * item.quantidade)}
+                    </strong>
+                  </div>
+                ))}
+                {orderDetails.total !== undefined && (
+                  <div className="order-details-total">
+                    <span>Total confirmado pelo backend</span>
+                    <strong>{money(orderDetails.total)}</strong>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="order-details-loading">
+                {trackingActive
+                  ? 'Buscando os itens do pedido…'
+                  : 'Os detalhes ainda não foram carregados. Atualize o status para tentar novamente.'}
+              </p>
+            )}
+            {orderNotification && (
+              <div className="order-details-notification">
+                <span>Última notificação · {orderNotification.canal}</span>
+                <p>{orderNotification.mensagem}</p>
+              </div>
+            )}
+            {orderDetails?.atualizadoEm && (
+              <p className="order-details-updated">
+                Atualizado em{' '}
+                {new Intl.DateTimeFormat('pt-BR', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                }).format(new Date(orderDetails.atualizadoEm))}
+              </p>
+            )}
+            <div className="order-details-actions">
+              <button
+                className="order-details-secondary"
+                onClick={() => setOrderDetailsVisible(false)}
+                type="button"
+              >
+                fechar
+              </button>
+              <button
+                className="order-details-primary"
+                disabled={trackingActive}
+                onClick={refreshTrackedOrder}
+                type="button"
+              >
+                {trackingActive ? 'consultando…' : 'atualizar agora'}
+                <Icon name="arrow" size={16} />
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       <footer className="site-footer">
-        <a className="wordmark footer-wordmark" href="#inicio">E-Story<span>.</span></a>
-        <span>Um projeto de loja virtual em modo demonstração.</span>
+        <a className="wordmark footer-wordmark" href="#inicio">VÉRTICE<span>_</span></a>
+        <span>Equipamento em modo demonstração. Atitude sem simulação.</span>
         <a href="#inicio">voltar ao topo ↑</a>
       </footer>
     </div>
