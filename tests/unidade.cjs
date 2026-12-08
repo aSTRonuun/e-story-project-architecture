@@ -263,9 +263,137 @@ test('pedidos: falha técnica de reserva ou cobrança preserva pedido para recon
       },
     });
     await assert.rejects(() =>
-      caso.executar({ clienteId: 1, itens: [{ produtoId: 1, quantidade: 1 }] })
+      caso.executar({ clienteId: 'cliente-1', itens: [{ produtoId: 1, quantidade: 1 }] })
     );
     assert.equal(removido, null);
+  }
+});
+
+test('pedidos: checkout valida e normaliza a entrada antes de tocar no banco', async () => {
+  let inseridos = [];
+  let pedidoCriado = null;
+  const caso = criarFinalizar({
+    pedidoRepositorio: {
+      buscarProdutos: async () => [{ id: 1, nome: 'Livro', preco: 50 }],
+      inserir: async (pedido) => {
+        pedidoCriado = pedido;
+        return 7;
+      },
+      inserirItens: async (_id, itens) => {
+        inseridos = itens;
+      },
+      remover: async () => {},
+    },
+    estoqueApi: { reservar: async () => ({ ok: true }) },
+    pagamentoApi: { cobrar: async () => ({ status: 'aprovado' }) },
+  });
+  for (const invalido of [
+    undefined,
+    null,
+    [],
+    { itens: [{ produtoId: 1, quantidade: 1 }] },
+    { clienteId: '   ', itens: [{ produtoId: 1, quantidade: 1 }] },
+    { clienteId: 'a'.repeat(65), itens: [{ produtoId: 1, quantidade: 1 }] },
+    { clienteId: 'c', itens: [] },
+    { clienteId: 'c', itens: [{ produtoId: 1, quantidade: 0 }] },
+    { clienteId: 'c', itens: [{ produtoId: 1, quantidade: 1.5 }] },
+    { clienteId: 'c', itens: [{ produtoId: '1', quantidade: 1 }] },
+    { clienteId: 'c', itens: [{ produtoId: 1, quantidade: true }] },
+    { clienteId: 'c', itens: [{ produtoId: 1, quantidade: [2] }] },
+    { clienteId: 'c', itens: [{ produtoId: 1, quantidade: 2147483648 }] },
+    {
+      clienteId: 'c',
+      itens: [{ produtoId: 1, quantidade: 1 }],
+      simularRecusa: 'false',
+    },
+  ])
+    await assert.rejects(() => caso.executar(invalido), { status: 400 });
+  assert.deepEqual(inseridos, []);
+  const r = await caso.executar({
+    clienteId: ' cliente-1 ',
+    itens: [{ produtoId: 1, quantidade: '2' }],
+  });
+  assert.equal(r.pedidoId, 7);
+  assert.equal(pedidoCriado.clienteId, 'cliente-1');
+  assert.equal(inseridos[0].quantidade, 2);
+});
+
+test('pedidos: verificarAcesso consulta apenas dono valido no repositorio', async () => {
+  const ConsultarPedido = require('../src/pedidos/dist/application/usecases/consultar-pedido');
+  const chamadas = [];
+  const caso = new ConsultarPedido({
+    pedidoRepositorio: {
+      pertenceAoCliente: async (id, clienteId) => {
+        chamadas.push({ id, clienteId });
+        return id === 12 && clienteId === 'cliente-1';
+      },
+    },
+  });
+  assert.equal(await caso.verificarAcesso(NaN, 'cliente-1'), false);
+  assert.equal(await caso.verificarAcesso(0, 'cliente-1'), false);
+  assert.equal(await caso.verificarAcesso(12, '   '), false);
+  assert.equal(chamadas.length, 0);
+  assert.equal(await caso.verificarAcesso(12, 'cliente-1'), true);
+  assert.equal(await caso.verificarAcesso(12, 'outro-cliente'), false);
+  assert.deepEqual(chamadas, [
+    { id: 12, clienteId: 'cliente-1' },
+    { id: 12, clienteId: 'outro-cliente' },
+  ]);
+});
+
+test('pedidos: rota GET /pedidos/:pedidoId/acesso retorna 204, 403 e propaga erro 500', async () => {
+  const express = require('../src/pedidos/node_modules/express');
+  const rotaPedidos = require('../src/pedidos/dist/adapters/in/rota-pedidos');
+  const chamadas = [];
+  const app = express();
+  app.use(
+    rotaPedidos({
+      finalizarCompra: { executar: async () => ({}) },
+      consultarPedido: {
+        executar: async () => ({}),
+        verificarAcesso: async (id, clienteId) => {
+          chamadas.push({ id, clienteId });
+          if (id === 999) throw new Error('falha no banco');
+          return id === 12 && clienteId === 'cliente-1';
+        },
+      },
+    })
+  );
+  app.use((err, _req, res, _next) => {
+    res.status(500).json({ erro: err.message });
+  });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const { port } = server.address();
+    const ok = await fetch(
+      `http://127.0.0.1:${port}/pedidos/12/acesso?clienteId=cliente-1`
+    );
+    assert.equal(ok.status, 204);
+    for (const url of [
+      `/pedidos/12/acesso?clienteId=outro`,
+      `/pedidos/12/acesso`,
+      `/pedidos/12/acesso?clienteId=a&clienteId=b`,
+      `/pedidos/abc/acesso?clienteId=cliente-1`,
+    ]) {
+      const negado = await fetch(`http://127.0.0.1:${port}${url}`);
+      assert.equal(negado.status, 403, url);
+    }
+    const erro = await fetch(
+      `http://127.0.0.1:${port}/pedidos/999/acesso?clienteId=cliente-1`
+    );
+    assert.equal(erro.status, 500);
+    assert.deepEqual(chamadas, [
+      { id: 12, clienteId: 'cliente-1' },
+      { id: 12, clienteId: 'outro' },
+      { id: 12, clienteId: '' },
+      { id: 12, clienteId: '' },
+      { id: NaN, clienteId: 'cliente-1' },
+      { id: 999, clienteId: 'cliente-1' },
+    ]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 

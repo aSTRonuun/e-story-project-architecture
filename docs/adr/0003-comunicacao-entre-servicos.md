@@ -32,6 +32,8 @@ Regras:
 
 ### 2. API Gateway único como ponto de entrada
 
+> **Atualização (ADR-0006):** o gateway passou a ser o **Nginx**. O papel e o contrato externo são os mesmos; a validação do checkout foi para Pedidos, a checagem de dono das notificações usa `auth_request` e a composição do RF02 passa para o front-end. Veja o [ADR-0006](0006-api-gateway-nginx.md).
+
 - O front-end fala apenas com o **API Gateway**, que, no desenho completo, valida o token emitido por Identidade e roteia para os serviços. Na demonstração, Identidade não está implementado; o front usa `clienteId` como identificador de demonstração.
 - O Gateway encaminha o checkout, consulta pedidos em Pedidos (RF07) e consulta notificações em Notificação (RF08). A consulta de notificações valida primeiro se o pedido pertence ao `clienteId` informado.
 - A composição da visão "produto + disponibilidade" (RF02), juntando dados do Catálogo e do Estoque, continua prevista no desenho, mas fora da implementação demonstrativa.

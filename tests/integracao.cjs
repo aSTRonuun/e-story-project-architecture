@@ -808,6 +808,95 @@ test('integração com MySQL e RabbitMQ', async (t) => {
       0
     );
   });
+  await test('gateway Nginx: roteamento, validação de borda e proteção de rotas internas', async () => {
+    const lerJson = async (url, opcoes) => {
+      const r = await fetch(`http://gateway:3000${url}`, opcoes);
+      assert.match(
+        r.headers.get('content-type') || '',
+        /application\/json/,
+        url
+      );
+      assert.ok(r.headers.get('x-request-id'), `sem x-request-id em ${url}`);
+      return { status: r.status, body: await r.json() };
+    };
+    for (const [metodo, url] of [
+      ['GET', '/checkout'],
+      ['POST', '/pedidos/1'],
+      ['POST', '/notificacoes?pedidoId=1&clienteId=c1'],
+    ]) {
+      const r = await lerJson(url, { method: metodo });
+      assert.equal(r.status, 405, `${metodo} ${url}`);
+      assert.deepEqual(r.body, { erro: 'metodo nao permitido' });
+    }
+    for (const url of [
+      '/rota-inexistente',
+      '/_acesso-pedido',
+      '/pedidos/1/acesso?clienteId=teste-rafael',
+    ]) {
+      const r = await lerJson(url);
+      assert.equal(r.status, 404, url);
+      assert.deepEqual(r.body, { erro: 'rota nao encontrada' });
+    }
+    for (const url of [
+      '/pedidos/abc?clienteId=teste-rafael',
+      '/pedidos/0?clienteId=teste-rafael',
+    ]) {
+      const r = await lerJson(url);
+      assert.equal(r.status, 400, url);
+      assert.deepEqual(r.body, { erro: 'pedidoId invalido' });
+    }
+    for (const url of [
+      '/notificacoes?pedidoId=1',
+      '/notificacoes?pedidoId=1&clienteId=%20%20',
+      '/notificacoes?pedidoId=1&clienteId=a&clienteId=b',
+    ]) {
+      const r = await lerJson(url);
+      assert.equal(r.status, 400, url);
+      assert.deepEqual(r.body, { erro: 'pedidoId e clienteId sao obrigatorios' });
+    }
+    {
+      const r = await lerJson('/notificacoes?pedidoId=abc&clienteId=teste-rafael');
+      assert.equal(r.status, 400);
+      assert.deepEqual(r.body, { erro: 'pedidoId invalido' });
+    }
+    {
+      const r = await lerJson('/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ clienteId: '   ', itens: [] }),
+      });
+      assert.equal(r.status, 400);
+    }
+    const corpoGrande = 'a'.repeat(70 * 1024);
+    for (const url of [
+      '/checkout',
+      '/notificacoes?pedidoId=1&clienteId=c1',
+    ]) {
+      const r = await lerJson(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: corpoGrande,
+      });
+      assert.equal(r.status, 413, url);
+      assert.deepEqual(r.body, { erro: 'corpo da requisicao muito grande' });
+    }
+    const rajada = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        lerJson('/checkout', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })
+      )
+    );
+    const limitadas = rajada.filter((r) => r.status === 429);
+    assert.ok(limitadas.length > 0, 'esperava ao menos uma resposta 429');
+    limitadas.forEach((r) =>
+      assert.deepEqual(r.body, {
+        erro: 'muitas requisicoes, tente novamente em instantes',
+      })
+    );
+  });
   await test('invariante global: nenhum saldo negativo ou reserva acima do saldo', async () => {
     assert.equal(
       (

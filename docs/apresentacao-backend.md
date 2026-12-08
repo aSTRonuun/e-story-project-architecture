@@ -1,11 +1,11 @@
 # Apresentação — Backend da Loja Virtual (demo 22/11)
 
-> Trabalho final de Arquitetura de Software · SOA + Arquitetura Hexagonal · Node.js + Express + RabbitMQ + MySQL, tudo em Docker
+> Trabalho final de Arquitetura de Software · SOA + Clean/Hexagonal · Node.js + Express + RabbitMQ + MySQL, tudo em Docker
 > Equipe: **Josias** e **Rafael**
 
 ## 1. O que foi construído
 
-Cinco APIs independentes (SOA), cada serviço desenhado em **Arquitetura Hexagonal** (ADR-0001): o domínio não depende de framework, banco nem de outros serviços — tudo entra e sai por **adaptadores**.
+Quatro APIs independentes (SOA) atrás de um API Gateway em Nginx, cada serviço desenhado em **Clean/Hexagonal** (ADR-0001): o núcleo (`domain` + `application`, com DIP) não depende de framework, banco nem de outros serviços — tudo entra e sai por **portas e adaptadores**.
 
 ```
 src/<servico>/
@@ -19,8 +19,8 @@ src/<servico>/
 
 | API | Porta | Endpoint | RF |
 |---|---|---|---|
-| API Gateway | 3000 | `POST /checkout`, `GET /pedidos/:id`, `GET /notificacoes` | ponto de entrada (ADR-0003) |
-| Pedidos | 3001 | `POST /pedidos`, `GET /pedidos/:id?clienteId=...` | RF04, RF05, RF07 |
+| API Gateway (Nginx) | 3000 | `POST /checkout`, `GET /pedidos/:id`, `GET /notificacoes` | ponto de entrada (ADR-0003, ADR-0006) |
+| Pedidos | 3001 | `POST /pedidos`, `GET /pedidos/:id?clienteId=...`, `GET /pedidos/:id/acesso?clienteId=...` | RF04, RF05, RF07 |
 | Estoque | 3002 | `POST /reservas` | RF10 (apoia RF05/RF06) |
 | Pagamento | 3003 | `POST /cobrancas` | RF06 |
 | Notificação | 3004 | `GET /notificacoes?pedidoId=...` | RF08 |
@@ -58,7 +58,7 @@ docker compose up -d
 **Josias — arquitetura e fluxo (5 min)**
 
 1. Estrutura hexagonal de um serviço (`domain`, `application`, `adapters`, `infrastructure`) — destacar que o domínio não importa nada de fora.
-2. `docker compose up -d` — 7 containers subindo (MySQL, RabbitMQ e as 5 APIs) com healthcheck.
+2. `docker compose up -d` — 7 containers subindo (MySQL, RabbitMQ, gateway em Nginx e as 4 APIs) com healthcheck.
 3. **Checkout completo** — uma chamada só:
 
 ```bash
@@ -84,6 +84,6 @@ curl -X POST http://localhost:3000/checkout \
 
 ## 6. Conclusões
 
-- SOA + Hexagonal sem Clean: fronteiras claras, domínio testável sem infraestrutura, externos (banco, RabbitMQ, gateway, notificação) atrás de adaptadores.
+- SOA + Clean/Hexagonal: fronteiras claras entre `domain` e `application` com DIP, domínio testável sem infraestrutura e externos (banco, RabbitMQ, gateway, notificação) atrás de portas e adaptadores.
 - Dois estilos de integração (REST + eventos) cobrindo resposta imediata e desacoplamento — padrão do ADR-0003.
 - Tudo orquestrado por um único `docker compose up -d`.

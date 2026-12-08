@@ -39,6 +39,13 @@ class ConsultarPedido implements ConsultarPedidoPorta {
       })),
     };
   }
+
+  async verificarAcesso(id: number, clienteId: string): Promise<boolean> {
+    if (!Number.isSafeInteger(id) || id <= 0) return false;
+    if (typeof clienteId !== 'string' || clienteId.trim().length === 0)
+      return false;
+    return this.pedidoRepositorio.pertenceAoCliente(id, clienteId);
+  }
 }
 
 export = ConsultarPedido;

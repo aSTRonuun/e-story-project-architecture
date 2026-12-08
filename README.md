@@ -25,7 +25,7 @@ Loja virtual com catálogo, carrinho, pedidos e controle de estoque, com integra
 
 **Fora de escopo:** avaliações, recomendações, cupons, cálculo de frete real, devoluções e chat.
 
-**Estilo arquitetural:** SOA, com cada serviço desenhado em Arquitetura Hexagonal ([ADR-0001](docs/adr/0001-estilo-arquitetural.md)).
+**Estilo arquitetural:** SOA, com cada serviço desenhado em **Clean/Hexagonal** ([ADR-0001](docs/adr/0001-estilo-arquitetural.md)).
 
 ## Atores
 
@@ -115,33 +115,34 @@ RF01 a RF10 formam o mínimo viável. Para a apresentação, será implementado 
 
 Cada decisão deve virar um ADR em `docs/adr/`.
 
-1. **Estilo arquitetural: DECIDIDO** — SOA, com Hexagonal em cada serviço ([ADR-0001](docs/adr/0001-estilo-arquitetural.md)).
+1. **Estilo arquitetural: DECIDIDO** — SOA, com Clean/Hexagonal em cada serviço ([ADR-0001](docs/adr/0001-estilo-arquitetural.md)).
 2. **Fronteiras dos serviços: DECIDIDO** — Catálogo, Estoque, Pedidos (inclui carrinho), Pagamento, Notificação e Identidade no C4; a demonstração implementa Pedidos, Estoque, Pagamento e Notificação ([ADR-0002](docs/adr/0002-fronteiras-dos-servicos.md)).
 3. **Comunicação entre serviços: DECIDIDO** — REST síncrono para comandos com resposta imediata e eventos para resultado de pagamento e notificações; API Gateway único como ponto de entrada ([ADR-0003](docs/adr/0003-comunicacao-entre-servicos.md)).
 4. **Reserva de estoque: DECIDIDO** — na criação do pedido; baixa no pagamento aprovado e cancelamento com liberação no recusado ([ADR-0004](docs/adr/0004-reserva-de-estoque.md)).
 5. **Retorno do gateway: DECIDIDO** — resposta síncrona da cobrança + evento publicado sempre; o estado final muda só pelo evento ([ADR-0005](docs/adr/0005-retorno-do-gateway.md)).
-6. **Autenticação [A DEFINIR]:** própria ou delegada. Fora da demonstração (cliente fixo).
+6. **API Gateway: DECIDIDO** — Nginx como gateway (roteamento, `auth_request` e proteção de borda); a validação do checkout fica em Pedidos ([ADR-0006](docs/adr/0006-api-gateway-nginx.md)).
+7. **Autenticação [A DEFINIR]:** própria ou delegada. Fora da demonstração (cliente fixo).
 
 ## Estrutura do repositório
 
 ```
 .
 ├── README.md
-├── docker-compose.yml      # sobe MySQL, RabbitMQ e as 5 APIs
+├── docker-compose.yml      # sobe MySQL, RabbitMQ, o gateway (Nginx) e as 4 APIs
 ├── docs/                   # [README](docs/README.md) - adr/, c4/, use-cases/
 ├── frontend/               # [README](frontend/README.md) - interface web React + Vite
 ├── scripts/                # [README](scripts/README.md) - backend.cjs (install/build/typecheck)
 ├── tests/                  # [README](tests/README.md) - unidade, tipos, integração, recuperação
-└── src/                    # [README](src/README.md) - backend (cada serviço em Node.js + Express)
+└── src/                    # [README](src/README.md) - backend (4 serviços em Node.js + Express e gateway em Nginx)
     ├── mysql/init/         # schema e seed do banco (executados na 1ª subida)
-    ├── gateway/            # API Gateway - POST /checkout
+    ├── gateway/            # API Gateway em Nginx (nginx.conf) - POST /checkout
     ├── pedidos/            # API de Pedido - POST /pedidos
     ├── estoque/            # API de Estoque - POST /reservas
     ├── pagamento/          # API de Pagamento - POST /cobrancas
     └── notificacao/        # API de Notificação - GET /notificacoes
 ```
 
-Cada serviço segue o padrão hexagonal (ADR-0001): `domain/` (entidade), `application/` (caso de uso + portas), `adapters/in` e `adapters/out` (adaptadores de banco, RabbitMQ e demais APIs) e `infrastructure/` (configuração e composição).
+Cada serviço segue o padrão Clean/Hexagonal (ADR-0001): `domain/` (entidade), `application/` (casos de uso + portas com DIP), `adapters/in` e `adapters/out` (adaptadores de banco, RabbitMQ e demais APIs) e `infrastructure/` (configuração e composição).
 
 ## Como executar
 
@@ -152,9 +153,9 @@ próprio `tsconfig.json`, `package.json` e lockfile.
 Para compilar e testar localmente (Node.js 20 e npm):
 
 ```bash
-npm run install:services   # npm ci em cada um dos cinco serviços
+npm run install:services   # npm ci em cada um dos quatro serviços
 npm run build              # gera src/<servico>/dist
-npm run typecheck          # verifica os cinco serviços sem gerar JavaScript
+npm run typecheck          # verifica os quatro serviços sem gerar JavaScript
 npm test                   # build, contratos de tipos e testes unitários/arquiteturais
 ```
 
@@ -174,7 +175,7 @@ Relatório da migração, inventário de arquivos, mapeamento para UML e comando
 de integração: [RELATORIO-TYPESCRIPT-DIP.txt](RELATORIO-TYPESCRIPT-DIP.txt).
 
 ```bash
-docker compose up -d --build # compila TypeScript e sobe as cinco APIs
+docker compose up -d --build # compila TypeScript e sobe o gateway (Nginx) e as quatro APIs
 docker compose down          # para os serviços, preservando o volume MySQL
 ```
 
@@ -222,8 +223,8 @@ Portas:
 
 | Serviço | Porta | Endpoint |
 |---|---|---|
-| API Gateway | 3000 | `POST /checkout`, `GET /pedidos/:id`, `GET /notificacoes` |
-| Pedidos | 3001 | `POST /pedidos`, `GET /pedidos/:id?clienteId=...` |
+| API Gateway (Nginx) | 3000 | `POST /checkout`, `GET /pedidos/:id`, `GET /notificacoes` |
+| Pedidos | 3001 | `POST /pedidos`, `GET /pedidos/:id?clienteId=...`, `GET /pedidos/:id/acesso?clienteId=...` (usada pelo gateway) |
 | Estoque | 3002 | `POST /reservas` |
 | Pagamento | 3003 | `POST /cobrancas` |
 | Notificação | 3004 | `GET /notificacoes?pedidoId=...` |

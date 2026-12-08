@@ -6,7 +6,7 @@ export function erro(
   return Object.assign(new Error(mensagem), { status });
 }
 export function registro(valor: unknown): valor is Record<string, unknown> {
-  return typeof valor === 'object' && valor !== null;
+  return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
 }
 export function mensagemErro(valor: unknown): string {
   return valor instanceof Error ? valor.message : String(valor);

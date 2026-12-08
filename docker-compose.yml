@@ -1,5 +1,5 @@
 # Orquestração da Loja Virtual — SOA + Hexagonal (docs/adr/0001..0003)
-# Sobe MySQL, RabbitMQ e as 5 APIs (gateway, pedidos, estoque, pagamento, notificação)
+# Sobe MySQL, RabbitMQ, o API Gateway (Nginx, ADR-0006) e as 4 APIs (pedidos, estoque, pagamento, notificação)
 # Uso: docker compose up -d
 
 # Variáveis compartilhadas por todas as APIs (ancoragem YAML)
@@ -13,10 +13,8 @@ x-api-env: &api-env
   RABBITMQ_PORT: "5672"
   RABBITMQ_USER: loja
   RABBITMQ_PASSWORD: loja
-  PEDIDOS_URL: http://pedidos:3001
   ESTOQUE_URL: http://estoque:3002
   PAGAMENTO_URL: http://pagamento:3003
-  NOTIFICACAO_URL: http://notificacao:3004
 
 services:
   mysql:
@@ -55,15 +53,17 @@ services:
       retries: 30
 
   gateway:
-    build: ./src/gateway
+    # API Gateway em Nginx (ADR-0006): só roteamento, verificação de acesso e proteção de borda
+    image: nginx:1.27-alpine
     container_name: loja-gateway
     ports:
       - "3000:3000"
-    environment:
-      <<: *api-env
-      PORT: "3000"
+    volumes:
+      - ./src/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       pedidos:
+        condition: service_started
+      notificacao:
         condition: service_started
 
   pedidos:

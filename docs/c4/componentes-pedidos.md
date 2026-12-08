@@ -22,7 +22,7 @@ Usa `C4Component`, que o GitHub renderiza. O Mermaid to Excalidraw **não** conv
 C4Component
     title Diagrama de Componentes - Serviço de Pedidos
 
-    Container_Ext(gateway, "API Gateway", "A definir", "Ponto único de entrada")
+    Container_Ext(gateway, "API Gateway", "Nginx", "Ponto único de entrada")
     Container_Ext(estoque, "Estoque", "A definir", "Saldo, reserva e baixa")
     Container_Ext(catalogo, "Catálogo", "A definir", "Produtos e preços")
     Container_Ext(pagamento, "Pagamento", "A definir", "Cobrança do pedido")
@@ -30,11 +30,11 @@ C4Component
     ContainerDb(db, "Armazenamento de Pedidos", "A definir", "Carrinhos e pedidos")
 
     Container_Boundary(pedidos, "Pedidos") {
-        Component(rest, "API REST de Pedidos", "Adaptador de entrada", "Expõe carrinho, checkout e consulta de pedidos")
+        Component(rest, "API REST de Pedidos", "Adaptador de entrada", "Expõe carrinho, checkout, consulta de pedidos e verificação de dono (GET /pedidos/:id/acesso)")
         Component(consumidor, "Consumidor de eventos de pagamento", "Adaptador de entrada", "Recebe PagamentoAprovado e PagamentoRecusado. Idempotente")
 
         Component(ucCarrinho, "Gerenciar carrinho", "Caso de uso", "Adiciona, remove e altera itens. Valida a quantidade e obtém o preço (RF04)")
-        Component(ucFinalizar, "Finalizar compra", "Caso de uso", "Valida o carrinho, reserva estoque, cria o pedido e inicia a cobrança (RF05)")
+        Component(ucFinalizar, "Finalizar compra", "Caso de uso", "Valida a entrada e o carrinho, reserva estoque, cria o pedido e inicia a cobrança (RF05)")
         Component(ucConsultar, "Consultar pedidos", "Caso de uso", "Lista os pedidos do cliente com o status atual (RF07)")
         Component(ucStatus, "Atualizar status do pedido", "Caso de uso", "Aplica o resultado do pagamento ao pedido (RF06)")
 
@@ -54,7 +54,7 @@ C4Component
         Component(adEventos, "Publicador de eventos", "Adaptador de saída", "Implementa a Porta de eventos")
     }
 
-    Rel(gateway, rest, "Carrinho, checkout e consulta", "HTTPS/REST")
+    Rel(gateway, rest, "Carrinho, checkout, consulta e verificação de dono", "HTTPS/REST")
     Rel(broker, consumidor, "Resultado do pagamento", "Evento")
 
     Rel(rest, ucCarrinho, "Chama")
@@ -110,13 +110,13 @@ flowchart LR
 
     subgraph PED["Serviço de Pedidos"]
         subgraph IN["Adaptadores de entrada"]
-            Rest["API REST de Pedidos"]
+            Rest["API REST de Pedidos<br/>inclui GET /pedidos/:id/acesso"]
             Consumidor["Consumidor de eventos de pagamento"]
         end
 
         subgraph APP["Casos de uso"]
             UcCarrinho["Gerenciar carrinho<br/>RF04"]
-            UcFinalizar["Finalizar compra<br/>RF05"]
+            UcFinalizar["Finalizar compra<br/>valida entrada · RF05"]
             UcConsultar["Consultar pedidos<br/>RF07"]
             UcStatus["Atualizar status do pedido<br/>RF06"]
         end
@@ -143,7 +143,7 @@ flowchart LR
         end
     end
 
-    Gateway -->|"HTTPS/REST"| Rest
+    Gateway -->|"HTTPS/REST · inclui verificação de dono"| Rest
     Broker -.->|"evento: resultado do pagamento"| Consumidor
 
     Rest --> UcCarrinho

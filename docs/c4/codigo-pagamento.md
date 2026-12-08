@@ -1,284 +1,224 @@
 # C4 — Diagrama de Código: serviço de Pagamento (nível 4)
 
-Detalha em UML (diagrama de classes) os componentes do [diagrama de Componentes do Pagamento](componentes-pagamento.md). O serviço segue Clean Architecture + Hexagonal ([ADR-0001](../adr/0001-estilo-arquitetural.md)): o núcleo (domínio e aplicação) não depende de REST, banco, broker nem do gateway; os adaptadores dependem do núcleo, nunca o contrário.
+Detalha em **UML (diagrama de classes)** a implementação real do serviço de **Pagamento** em `src/pagamento/`, alinhado ao [diagrama de Componentes do Pagamento](componentes-pagamento.md) e ao [workspace.dsl](workspace.dsl).
 
-O diagrama está dividido em duas visões, que se ligam pelas interfaces das portas:
+O serviço segue Clean Architecture + Arquitetura Hexagonal ([ADR-0001](../adr/0001-estilo-arquitetural.md)): o núcleo (`domain/` e `application/`) depende apenas de abstrações (`ports/`), nunca de Express, MySQL, RabbitMQ ou do gateway simulado (DIP).
 
-1. **Núcleo:** domínio, caso de uso e portas.
-2. **Adaptadores e composição:** o que implementa as portas e como tudo é montado.
+O diagrama está dividido em duas visões conectadas pelas interfaces de `application/ports`:
 
-Os nomes são neutros quanto à linguagem e ao framework, que ainda não foram escolhidos. Adapte a nomenclatura (português ou inglês, convenções da linguagem) quando a stack for definida.
+1. **Núcleo:** domínio, portas de entrada/saída, DTOs e caso de uso (`CobrarPedido`).
+2. **Adaptadores e composição:** rota HTTP, repositório MySQL com Outbox, gateway mock, publicador RabbitMQ e composição em `infrastructure/container.ts`.
 
-## Visão 1 — Núcleo (domínio e aplicação)
-
-```mermaid
-classDiagram
-    class Pagamento {
-        -PagamentoId id
-        -PedidoId pedidoId
-        -Dinheiro valor
-        -MeioDePagamento meio
-        -StatusPagamento status
-        +criar(PedidoId pedidoId, Dinheiro valor, MeioDePagamento meio) Pagamento
-        +aprovar() void
-        +recusar(String motivo) void
-        +estaPendente() boolean
-    }
-
-    class StatusPagamento {
-        <<enumeration>>
-        PENDENTE
-        APROVADO
-        RECUSADO
-    }
-
-    class MeioDePagamento {
-        <<enumeration>>
-        CARTAO
-        PIX
-        BOLETO
-    }
-
-    class Dinheiro {
-        -decimal quantia
-        -String moeda
-    }
-
-    class PagamentoId {
-        -String valor
-    }
-
-    class PedidoId {
-        -String valor
-    }
-
-    class EventoDePagamento {
-        <<abstract>>
-        -PagamentoId pagamentoId
-        -PedidoId pedidoId
-        -DataHora ocorridoEm
-    }
-
-    class PagamentoAprovado {
-        -Dinheiro valor
-    }
-
-    class PagamentoRecusado {
-        -String motivo
-    }
-
-    class IniciarCobranca {
-        <<interface>>
-        +executar(IniciarCobrancaComando comando) ResultadoCobranca
-    }
-
-    class IniciarCobrancaService {
-        -PagamentoRepositorio repositorio
-        -GatewayDePagamento gateway
-        -PublicadorDeEventos publicador
-        +executar(IniciarCobrancaComando comando) ResultadoCobranca
-    }
-
-    class IniciarCobrancaComando {
-        -PedidoId pedidoId
-        -Dinheiro valor
-        -MeioDePagamento meio
-    }
-
-    class ResultadoCobranca {
-        -PagamentoId pagamentoId
-        -StatusPagamento status
-    }
-
-    class PagamentoRepositorio {
-        <<interface>>
-        +salvar(Pagamento pagamento) void
-        +buscarPorPedido(PedidoId pedidoId) Pagamento
-    }
-
-    class GatewayDePagamento {
-        <<interface>>
-        +cobrar(SolicitacaoDeCobranca solicitacao) RespostaDoGateway
-    }
-
-    class PublicadorDeEventos {
-        <<interface>>
-        +publicar(EventoDePagamento evento) void
-    }
-
-    class SolicitacaoDeCobranca {
-        -PagamentoId pagamentoId
-        -Dinheiro valor
-        -MeioDePagamento meio
-    }
-
-    class RespostaDoGateway {
-        -boolean aprovado
-        -String motivoRecusa
-    }
-
-    Pagamento --> PagamentoId
-    Pagamento --> PedidoId
-    Pagamento --> Dinheiro
-    Pagamento --> MeioDePagamento
-    Pagamento --> StatusPagamento
-
-    EventoDePagamento <|-- PagamentoAprovado
-    EventoDePagamento <|-- PagamentoRecusado
-
-    IniciarCobrancaService ..|> IniciarCobranca : implementa
-    IniciarCobranca ..> IniciarCobrancaComando : recebe
-    IniciarCobranca ..> ResultadoCobranca : devolve
-
-    IniciarCobrancaService --> PagamentoRepositorio : usa
-    IniciarCobrancaService --> GatewayDePagamento : usa
-    IniciarCobrancaService --> PublicadorDeEventos : usa
-    IniciarCobrancaService ..> Pagamento : cria e atualiza
-    IniciarCobrancaService ..> PagamentoAprovado : publica
-    IniciarCobrancaService ..> PagamentoRecusado : publica
-
-    PagamentoRepositorio ..> Pagamento
-    GatewayDePagamento ..> SolicitacaoDeCobranca
-    GatewayDePagamento ..> RespostaDoGateway
-    PublicadorDeEventos ..> EventoDePagamento
-```
-
-## Visão 2 — Adaptadores e composição
-
-As interfaces `IniciarCobranca`, `PagamentoRepositorio`, `GatewayDePagamento` e `PublicadorDeEventos` são as mesmas da visão 1, repetidas aqui só como ponto de ligação.
+## Visão 1 — Núcleo (`domain`, `ports`, `usecases`)
 
 ```mermaid
 classDiagram
-    class IniciarCobranca {
-        <<interface>>
-        +executar(IniciarCobrancaComando comando) ResultadoCobranca
+    namespace domain {
+        class Cobranca {
+            +id?: number
+            +pedidoId: number
+            +valor: number
+            +status?: StatusCobranca
+            +criadoEm?: Date
+            +aprovar() void
+            +recusar() void
+        }
+        class StatusCobranca {
+            <<enumeration>>
+            aprovada
+            recusada
+        }
+        class RoutingPagamento {
+            <<enumeration>>
+            pagamento.aprovado
+            pagamento.recusado
+        }
     }
 
-    class PagamentoRepositorio {
-        <<interface>>
-        +salvar(Pagamento pagamento) void
-        +buscarPorPedido(PedidoId pedidoId) Pagamento
+    namespace ports {
+        class CobrarPedidoPorta {
+            <<interface>>
+            +executar(dados: unknown) Promise~ResultadoCobranca~
+        }
+        class PersistenciaOutbox {
+            <<interface>>
+            +publicarPendentes(publicador: EventosPublicador) Promise~void~
+        }
+        class CobrancaRepositorio {
+            <<interface>>
+            +obterOuCriar(cobranca: Cobranca, simularRecusa: boolean, autorizar: Function) Promise~CobrancaPersistida~
+        }
+        class GatewayPagamento {
+            <<interface>>
+            +autorizar(valor: number, opcoes?: OpcoesAutorizacao) Promise~ResultadoAutorizacao~
+        }
+        class EventosPublicador {
+            <<interface>>
+            +publicar(routingKey: RoutingPagamento, mensagem: EventoPagamento) Promise~void~
+        }
+        class ResultadoCobranca {
+            <<DTO>>
+            +cobrancaId: number
+            +status: string
+        }
+        class CobrancaPersistida {
+            <<DTO>>
+            +id: number
+            +pedido_id: number
+            +valor: number
+            +status: StatusCobranca
+            +simular_recusa: number
+            +criado_em: Date
+        }
+        class EventoPagamento {
+            <<DTO>>
+            +evento: string
+            +pedidoId: number
+            +valor: number
+            +data: string
+        }
+        class OpcoesAutorizacao {
+            <<DTO>>
+            +simularRecusa?: boolean
+        }
+        class ResultadoAutorizacao {
+            <<DTO>>
+            +aprovado: boolean
+        }
     }
 
-    class GatewayDePagamento {
-        <<interface>>
-        +cobrar(SolicitacaoDeCobranca solicitacao) RespostaDoGateway
+    namespace usecases {
+        class CobrarPedido {
+            -cobrancaRepositorio: CobrancaRepositorio
+            -gatewayPagamento: GatewayPagamento
+            -eventosPublicador: EventosPublicador
+            +executar(dados: unknown) Promise~ResultadoCobranca~
+            +republicarPendentes() Promise~void~
+        }
     }
 
-    class PublicadorDeEventos {
-        <<interface>>
-        +publicar(EventoDePagamento evento) void
-    }
+    Cobranca --> StatusCobranca
+    CobrancaPersistida --> StatusCobranca
+    CobrancaRepositorio --|> PersistenciaOutbox
+    CobrarPedido ..|> CobrarPedidoPorta : implementa
 
-    class PagamentoController {
-        -IniciarCobranca iniciarCobranca
-        +iniciarCobranca(CobrancaRequest requisicao) CobrancaResponse
-    }
+    CobrarPedido --> CobrancaRepositorio : usa
+    CobrarPedido --> GatewayPagamento : usa
+    CobrarPedido --> EventosPublicador : usa
 
-    class CobrancaRequest {
-        -String pedidoId
-        -decimal valor
-        -String moeda
-        -String meio
-    }
+    CobrarPedido ..> Cobranca : instancia
+    CobrarPedido ..> ResultadoCobranca : retorna
+    CobrarPedidoPorta ..> ResultadoCobranca : retorna
 
-    class CobrancaResponse {
-        -String pagamentoId
-        -String status
-    }
-
-    class PagamentoRepositorioBanco {
-        -PagamentoMapper mapper
-        +salvar(Pagamento pagamento) void
-        +buscarPorPedido(PedidoId pedidoId) Pagamento
-    }
-
-    class PagamentoRegistro {
-        -String id
-        -String pedidoId
-        -decimal valor
-        -String moeda
-        -String meio
-        -String status
-    }
-
-    class PagamentoMapper {
-        +paraRegistro(Pagamento pagamento) PagamentoRegistro
-        +paraDominio(PagamentoRegistro registro) Pagamento
-    }
-
-    class GatewayDePagamentoSimulado {
-        +cobrar(SolicitacaoDeCobranca solicitacao) RespostaDoGateway
-    }
-
-    class PublicadorDeEventosBroker {
-        -MensagemMapper mapper
-        +publicar(EventoDePagamento evento) void
-    }
-
-    class MensagemDePagamento {
-        -String tipo
-        -int versao
-        -String pagamentoId
-        -String pedidoId
-        -String detalhe
-    }
-
-    class PagamentoConfig {
-        +montar() IniciarCobranca
-    }
-
-    PagamentoController --> IniciarCobranca : chama
-    PagamentoController ..> CobrancaRequest : recebe
-    PagamentoController ..> CobrancaResponse : devolve
-
-    PagamentoRepositorioBanco ..|> PagamentoRepositorio : implementa
-    PagamentoRepositorioBanco --> PagamentoMapper
-    PagamentoMapper ..> PagamentoRegistro
-
-    GatewayDePagamentoSimulado ..|> GatewayDePagamento : implementa
-
-    PublicadorDeEventosBroker ..|> PublicadorDeEventos : implementa
-    PublicadorDeEventosBroker ..> MensagemDePagamento : publica
-
-    PagamentoConfig ..> PagamentoRepositorioBanco : cria
-    PagamentoConfig ..> GatewayDePagamentoSimulado : cria
-    PagamentoConfig ..> PublicadorDeEventosBroker : cria
-    PagamentoConfig ..> IniciarCobranca : entrega ao controller
+    CobrancaRepositorio ..> Cobranca : recebe
+    CobrancaRepositorio ..> CobrancaPersistida : retorna
+    PersistenciaOutbox ..> EventosPublicador : usa
+    GatewayPagamento ..> OpcoesAutorizacao : recebe
+    GatewayPagamento ..> ResultadoAutorizacao : retorna
+    EventosPublicador ..> RoutingPagamento : usa
+    EventosPublicador ..> EventoPagamento : publica
 ```
 
-## Camada e pasta de cada classe
+## Visão 2 — Adaptadores e Composição (`ports`, `adapters_in`, `adapters_out`, `infrastructure`)
 
-Pastas conforme a estrutura-base do ADR-0001.
+As interfaces em `ports` são as mesmas da Visão 1 e servem de ponto de ligação pela Inversão de Dependência (DIP).
 
-| Classe | Camada | Pasta |
+```mermaid
+classDiagram
+    namespace ports {
+        class CobrarPedidoPorta {
+            <<interface>>
+            +executar(dados: unknown) Promise~ResultadoCobranca~
+        }
+        class CobrancaRepositorio {
+            <<interface>>
+            +obterOuCriar(cobranca: Cobranca, simularRecusa: boolean, autorizar: Function) Promise~CobrancaPersistida~
+            +publicarPendentes(publicador: EventosPublicador) Promise~void~
+        }
+        class GatewayPagamento {
+            <<interface>>
+            +autorizar(valor: number, opcoes?: OpcoesAutorizacao) Promise~ResultadoAutorizacao~
+        }
+        class EventosPublicador {
+            <<interface>>
+            +publicar(routingKey: RoutingPagamento, mensagem: EventoPagamento) Promise~void~
+        }
+    }
+
+    namespace adapters_in {
+        class RotaPagamento {
+            <<module>>
+            -cobrarPedido: CobrarPedidoPorta
+            +POST_cobrancas(req, res, next) Promise~void~
+        }
+    }
+
+    namespace adapters_out {
+        class CobrancaRepositorioMysql {
+            -pool: Pool
+            +obterOuCriar(cobranca: Cobranca, simularRecusa: boolean, autorizar: Function) Promise~CobrancaPersistida~
+            +publicarPendentes(publicador: EventosPublicador) Promise~void~
+        }
+        class GatewayPagamentoMock {
+            +autorizar(valor: number, opcoes?: OpcoesAutorizacao) Promise~ResultadoAutorizacao~
+        }
+        class EventosPublicadorRabbit {
+            -exchange: string
+            -publicarMensagem: PublicarMensagem
+            +publicar(routingKey: RoutingPagamento, mensagem: EventoPagamento) Promise~void~
+        }
+    }
+
+    namespace infrastructure {
+        class ContainerPagamento {
+            <<module>>
+            -workerOutbox: Timer
+            +criarApp() Promise~Express~
+        }
+        class ConectarRabbit {
+            <<module>>
+            +conectarRabbit(config, instalar) Promise~RabbitClient~
+        }
+    }
+
+    RotaPagamento --> CobrarPedidoPorta : chama
+
+    CobrancaRepositorioMysql ..|> CobrancaRepositorio : implementa
+    CobrancaRepositorioMysql ..> EventosPublicador : drena outbox via
+    GatewayPagamentoMock ..|> GatewayPagamento : implementa
+    EventosPublicadorRabbit ..|> EventosPublicador : implementa
+
+    ContainerPagamento ..> ConectarRabbit : inicializa
+    ContainerPagamento ..> CobrancaRepositorioMysql : cria
+    ContainerPagamento ..> GatewayPagamentoMock : cria
+    ContainerPagamento ..> EventosPublicadorRabbit : cria
+    ContainerPagamento ..> CobrarPedidoPorta : compoe CobrarPedido
+    ContainerPagamento ..> RotaPagamento : injeta porta
+```
+
+## Mapeamento para os arquivos (`src/pagamento/`)
+
+| Classe / Interface / Módulo | Camada | Arquivo |
 |---|---|---|
-| `Pagamento`, `StatusPagamento`, `MeioDePagamento`, `Dinheiro`, `PagamentoId`, `PedidoId` | Domínio | `domain/` |
-| `EventoDePagamento`, `PagamentoAprovado`, `PagamentoRecusado` | Domínio (eventos) | `domain/` |
-| `IniciarCobranca`, `IniciarCobrancaService`, `IniciarCobrancaComando`, `ResultadoCobranca` | Aplicação (caso de uso) | `application/` |
-| `PagamentoRepositorio`, `GatewayDePagamento`, `PublicadorDeEventos`, `SolicitacaoDeCobranca`, `RespostaDoGateway` | Aplicação (portas de saída) | `application/` |
-| `PagamentoController`, `CobrancaRequest`, `CobrancaResponse` | Adaptador de entrada | `adapters/in/` |
-| `PagamentoRepositorioBanco`, `PagamentoRegistro`, `PagamentoMapper` | Adaptador de saída (persistência) | `adapters/out/` |
-| `GatewayDePagamentoSimulado` | Adaptador de saída (gateway) | `adapters/out/` |
-| `PublicadorDeEventosBroker`, `MensagemDePagamento` | Adaptador de saída (mensageria) | `adapters/out/` |
-| `PagamentoConfig` | Composição | `infrastructure/` |
+| `Cobranca`, `erro`, `registro`, `mensagemErro`, `statusErro` | Domínio | `src/pagamento/domain/cobranca.ts`, `src/pagamento/domain/erro.ts` |
+| `CobrarPedidoPorta`, `CobrancaRepositorio`, `PersistenciaOutbox`, `GatewayPagamento`, `EventosPublicador`, `StatusCobranca`, `RoutingPagamento`, DTOs | Aplicação (portas e contratos) | `src/pagamento/application/ports/index.ts` |
+| `CobrarPedido` | Aplicação (caso de uso) | `src/pagamento/application/usecases/cobrar-pedido.ts` |
+| `RotaPagamento` (`rotaPagamento`) | Adaptador de entrada (HTTP) | `src/pagamento/adapters/in/rota-pagamento.ts` |
+| `CobrancaRepositorioMysql` | Adaptador de saída (MySQL + Outbox) | `src/pagamento/adapters/out/cobranca-repositorio-mysql.ts` |
+| `GatewayPagamentoMock` | Adaptador de saída (gateway simulado) | `src/pagamento/adapters/out/gateway-pagamento-mock.ts` |
+| `EventosPublicadorRabbit` | Adaptador de saída (RabbitMQ) | `src/pagamento/adapters/out/eventos-publicador-rabbit.ts` |
+| `ContainerPagamento` (`criarApp`), `ConectarRabbit` (`conectarRabbit`) | Infraestrutura / Composição | `src/pagamento/infrastructure/container.ts`, `src/pagamento/infrastructure/rabbit.ts` |
 
-## Fluxo do caso de uso `IniciarCobrancaService.executar`
+## Fluxo de `CobrarPedido.executar`
 
-1. Busca um pagamento existente do pedido (`buscarPorPedido`); se existir, devolve o resultado dele sem cobrar de novo (idempotência).
-2. Cria o `Pagamento` com status `PENDENTE` (`criar`) e o salva.
-3. Chama `GatewayDePagamento.cobrar` com a `SolicitacaoDeCobranca`.
-4. Se aprovado, chama `aprovar()`; senão, `recusar(motivo)`. A transição só vale a partir de `PENDENTE`.
-5. Salva o pagamento atualizado.
-6. Publica `PagamentoAprovado` ou `PagamentoRecusado` pelo `PublicadorDeEventos`.
-7. Devolve `ResultadoCobranca`.
+1. Valida e instancia `new Cobranca({ pedidoId, valor })` no domínio (`pedidoId` e `valor` positivos e finitos; `simularRecusa` booleano).
+2. Chama `CobrancaRepositorio.obterOuCriar`, que abre transação no MySQL com `INSERT ... ON DUPLICATE KEY UPDATE` + `SELECT ... FOR UPDATE` para garantir idempotência por `pedidoId`.
+3. Se ainda não há evento registrado na outbox (`pagamento_eventos`), invoca o callback `autorizar` (que chama `GatewayPagamento.autorizar`), atualiza o status da cobrança e grava o evento `PagamentoAprovado` ou `PagamentoRecusado` na tabela `pagamento_eventos` na mesma transação.
+4. Chama `republicarPendentes()`, que drena a outbox (`SELECT ... FOR UPDATE SKIP LOCKED`) via `EventosPublicador.publicar` (se o broker estiver fora, um worker periódico em `ContainerPagamento` tenta novamente a cada 2s).
+5. Devolve `ResultadoCobranca` (`{ cobrancaId, status }`) com HTTP `201`.
 
 ## Observações
 
-- **Regras do domínio:** o valor deve ser maior que zero e `Pagamento` só muda de status a partir de `PENDENTE`. Essas regras ficam em `Pagamento`, não no caso de uso, e podem ser testadas sem infraestrutura (RNF01).
-- **Substituição do gateway (RNF02):** trocar o simulado por outro é criar uma nova implementação de `GatewayDePagamento` e mudar só `PagamentoConfig`.
-- **Contrato do evento:** `MensagemDePagamento` é o contrato versionado publicado no broker (ADR-0003); o domínio não conhece esse formato, só o `PublicadorDeEventosBroker`.
-- **Retorno do gateway por callback (decisão aberta):** se for assim, entram um adaptador de entrada (webhook) e um segundo caso de uso, por exemplo `ConfirmarPagamento`, que faria os passos 4 a 6; `IniciarCobrancaService` pararia no passo 3.
-- **Salvar e publicar:** se o passo 5 funcionar e o 6 falhar, o pagamento fica registrado sem o evento. Garantir isso (por exemplo com o padrão outbox) não está decidido e pode ser tratado em um ADR próprio.
-- **Meios de pagamento:** `CARTAO`, `PIX` e `BOLETO` são candidatos, ainda não decididos (RF06).
-- **Resposta REST:** o fluxo acima assume que o gateway simulado responde na hora, então `CobrancaResponse` já pode trazer o status final (`APROVADO` ou `RECUSADO`), e o evento continua sendo publicado para Pedidos e Estoque. O [diagrama de Componentes](componentes-pagamento.md) sugere devolver só a confirmação do registro; é preciso escolher um dos dois junto com a decisão sobre o retorno do gateway.
+- **Domínio isolado (RNF01):** `Cobranca` valida invariantes de pedido e valor sem depender de HTTP, SQL ou AMQP.
+- **Substituição do gateway (RNF02):** trocar `GatewayPagamentoMock` por um provedor real exige apenas implementar `GatewayPagamento` e ajustar `ContainerPagamento`.
+- **Retorno síncrono + evento (ADR-0005):** a rota responde o status da cobrança na criação (`aprovado` ou `recusado`) e a outbox garante a publicação do evento para Pedidos e Estoque.

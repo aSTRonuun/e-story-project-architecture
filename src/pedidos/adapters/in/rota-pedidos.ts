@@ -6,7 +6,8 @@ import type {
 import { Router } from 'express';
 
 // Adaptador de entrada (transport layer): HTTP -> caso de uso.
-// Unico endpoint do servico: POST /pedidos
+// POST /pedidos, GET /pedidos/:id e GET /pedidos/:id/acesso (usado pelo
+// auth_request do Nginx antes de liberar as notificacoes - ADR-0006)
 function rotaPedidos({
   finalizarCompra,
   consultarPedido,
@@ -38,6 +39,21 @@ function rotaPedidos({
       }
       const pedido = await consultarPedido.executar(pedidoId, clienteId);
       res.status(200).json(pedido);
+    } catch (erro) {
+      next(erro);
+    }
+  });
+
+  // Verificacao de dono para o auth_request do Nginx: ele so entende 2xx,
+  // 401 e 403, entao pedido inexistente, de outro cliente ou parametro invalido viram 403.
+  router.get('/pedidos/:pedidoId/acesso', async (req, res, next) => {
+    try {
+      const clienteId = req.query.clienteId;
+      const autorizado = await consultarPedido.verificarAcesso(
+        Number(req.params.pedidoId),
+        typeof clienteId === 'string' ? clienteId : ''
+      );
+      res.status(autorizado ? 204 : 403).end();
     } catch (erro) {
       next(erro);
     }
