@@ -7,7 +7,7 @@ import type {
 import type CobrarPedido = require('../../src/pagamento/application/usecases/cobrar-pedido');
 import type { EstoqueRepositorio } from '../../src/estoque/application/ports';
 import type { CanalEnvio } from '../../src/notificacao/application/ports';
-import type { PedidosApi } from '../../src/gateway/application/ports/pedidos-api';
+import type { FinalizarCompraPorta } from '../../src/pedidos/application/ports';
 
 class GatewaySubstituto implements GatewayPagamento {
   async autorizar(_valor: number, opcoes: { simularRecusa?: boolean } = {}) {
@@ -60,9 +60,9 @@ estoque.aplicarResultado(1, 'PagamentoDesconhecido');
 const envio: CanalEnvio = { enviar: async () => ({ ok: true }) };
 // @ts-expect-error Canal de envio precisa de mensagem e canal, não só pedidoId.
 envio.enviar({ pedidoId: 1 });
-const pedidosInvalido: PedidosApi = {
-  // @ts-expect-error O adaptador de Pedidos deve preservar o envelope HTTP.
-  criarPedido: async () => ({ pedidoId: 1 }),
+const pedidosInvalido: FinalizarCompraPorta = {
+  // @ts-expect-error O checkout deve devolver status, total e resultado da cobrança.
+  executar: async () => ({ pedidoId: 1 }),
 };
 void gatewayInvalido;
 void pedidosInvalido;

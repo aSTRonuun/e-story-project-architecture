@@ -2,6 +2,7 @@ import type { UnidadeDeTrabalho } from '../ports/unidade-de-trabalho';
 import type { Checkout, ResultadoCheckout } from '../ports';
 import type { FinalizarCompraPorta, EstoqueApi, PagamentoApi } from '../ports';
 import { Pedido, STATUS } from '../../domain/pedido';
+import { normalizarCheckout } from '../../domain/checkout';
 
 // RF05 - Finalizar compra:
 // 1. le nome e preco dos produtos (mock, sem servico de Catalogo na demo)
@@ -28,11 +29,9 @@ class FinalizarCompra implements FinalizarCompraPorta {
     this.pagamentoApi = pagamentoApi;
   }
 
-  async executar({
-    clienteId,
-    itens,
-    simularRecusa,
-  }: Checkout): Promise<ResultadoCheckout> {
+  async executar(dados: Checkout): Promise<ResultadoCheckout> {
+    // 0. valida e normaliza a entrada (antes feito no API Gateway em Node)
+    const { clienteId, itens, simularRecusa } = normalizarCheckout(dados);
     const { pedidoId, total } = await this.unidadeDeTrabalho.executar(
       async ({ pedidos }) => {
         const produtos = await pedidos.buscarProdutos(

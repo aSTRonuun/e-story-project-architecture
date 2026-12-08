@@ -1,13 +1,13 @@
 # scripts/ — Orquestração do backend
 
-`backend.cjs` roda uma tarefa nos cinco serviços (`gateway`, `pedidos`,
+`backend.cjs` roda uma tarefa nos quatro serviços (`pedidos`,
 `estoque`, `pagamento`, `notificacao`), um por vez, e aborta no primeiro
 erro. É o motor dos scripts do `package.json` da raiz:
 
 ```bash
 npm run install:services   # npm ci em cada serviço
 npm run build              # gera src/<servico>/dist
-npm run typecheck          # tsc --noEmit nos cinco serviços
+npm run typecheck          # tsc --noEmit nos quatro serviços
 ```
 
 Uso direto (mesmo resultado):

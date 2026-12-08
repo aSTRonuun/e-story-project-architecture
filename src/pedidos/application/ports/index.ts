@@ -10,7 +10,7 @@ export interface ItemReserva {
 }
 export interface Checkout {
   clienteId: string;
-  itens: ItemReserva[];
+  itens: { produtoId: number; quantidade: number | string }[];
   simularRecusa?: boolean;
 }
 export interface ProdutoMock {
@@ -43,6 +43,7 @@ export interface PedidoRepositorio {
     id: number,
     clienteId: string
   ): Promise<PedidoPersistido | null>;
+  pertenceAoCliente(id: number, clienteId: string): Promise<boolean>;
   atualizarStatus(id: number, status: StatusPedido): Promise<void>;
   atualizarStatusSePendente(
     id: number,
@@ -67,6 +68,7 @@ export interface PedidoConsultado {
 }
 export interface ConsultarPedidoPorta {
   executar(id: number, clienteId: string): Promise<PedidoConsultado>;
+  verificarAcesso(id: number, clienteId: string): Promise<boolean>;
 }
 export type ResultadoReserva = { ok: true } | { ok: false; motivo?: string };
 export interface EstoqueApi {

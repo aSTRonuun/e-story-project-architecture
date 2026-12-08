@@ -80,6 +80,14 @@ class PedidoRepositorioMysql implements PedidoRepositorio {
     return { ...linha, itens };
   }
 
+  async pertenceAoCliente(id: number, clienteId: string): Promise<boolean> {
+    const [linhas] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT 1 FROM pedidos WHERE id = ? AND cliente_id = ? LIMIT 1',
+      [id, clienteId]
+    );
+    return linhas.length > 0;
+  }
+
   async atualizarStatus(id: number, status: StatusPedido) {
     await this.pool.execute<ResultSetHeader>(
       'UPDATE pedidos SET status = ? WHERE id = ?',

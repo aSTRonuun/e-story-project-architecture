@@ -8,7 +8,6 @@ const tarefas = {
 const argumentos = tarefas[process.argv[2]];
 if (!argumentos) throw new Error('Use install, build ou typecheck');
 for (const servico of [
-  'gateway',
   'pedidos',
   'estoque',
   'pagamento',
